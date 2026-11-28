@@ -1851,81 +1851,56 @@ function renderShelf() {
 /* ---------------------------------------------------------
    Rendering: Next Bottles view
 --------------------------------------------------------- */
-// A single toast at a time: showing a new one replaces whatever is
-// showing. The Undo button's click handler is wired once in wireNav()
-// and just calls whatever's currently in toastUndoHandler.
-let toastTimer = null;
-let toastUndoHandler = null;
-function showToast(message, onUndo) {
-  const toast = document.getElementById('toast');
-  const msgEl = document.getElementById('toast-message');
-  if (toastTimer) clearTimeout(toastTimer);
-  toastUndoHandler = onUndo;
-  msgEl.textContent = message;
-  toast.hidden = false;
-  toastTimer = setTimeout(hideToast, 6000);
-}
-function hideToast() {
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = null;
-  toastUndoHandler = null;
-  document.getElementById('toast').hidden = true;
+// Next Bottles freezes its own rows/counts for the duration of a single
+// viewing — ticking/unticking a bottle from here never reshuffles or
+// recalculates the page; only the button(s) for that exact bottle update,
+// wherever they appear. The page recomputes fresh only when re-entered
+// (see renderNextBottles/switchView).
+function setGotItButtonVisual(btn, isAdded) {
+  btn.classList.toggle('is-added', isAdded);
+  btn.textContent = isAdded ? 'Added · Undo?' : 'Got it';
+  btn.setAttribute('aria-pressed', String(isAdded));
 }
 
-// Ticks a bottle's main ingredient on the shelf (optimistic update, same
-// pattern as the shelf-manager's own toggle), refreshes every view that
-// could show its effect, and offers an undo toast.
-async function markBottleGot(name) {
-  const key = normalize(name);
-  const wasStocked = !!state.shelf[key];
-  state.shelf[key] = true;
+// Ticks/unticks a bottle's main ingredient on the shelf in place (same
+// optimistic-save pattern as the shelf-manager's own toggle), updates
+// every "Got it"/"Added · Undo?" button for this exact bottle wherever it
+// appears on the page, and refreshes Browse/My Shelf/the shelf manager —
+// but deliberately never Next Bottles' own rows (see above).
+async function toggleBottleGotInPlace(bottleName) {
+  const key = normalize(bottleName);
+  const newVal = !state.shelf[key];
+  state.shelf[key] = newVal;
+  document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+    .forEach(btn => setGotItButtonVisual(btn, newVal));
   renderBrowse();
   renderShelfManager();
   renderShelf();
-  renderNextBottles();
   try {
-    await upsertShelfRemote(key, true);
-    showToast(`${name} added to your shelf`, () => undoBottleGot(name, wasStocked));
+    await upsertShelfRemote(key, newVal);
   } catch (err) {
     console.error('Failed to save shelf toggle:', err);
-    state.shelf[key] = wasStocked;
+    state.shelf[key] = !newVal;
+    document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+      .forEach(btn => setGotItButtonVisual(btn, !newVal));
     renderBrowse();
     renderShelfManager();
     renderShelf();
-    renderNextBottles();
     alert("Couldn't save that — check your connection and try again.");
   }
 }
 
-async function undoBottleGot(name, previousValue) {
-  const key = normalize(name);
-  state.shelf[key] = previousValue;
-  renderBrowse();
-  renderShelfManager();
-  renderShelf();
-  renderNextBottles();
-  try {
-    await upsertShelfRemote(key, previousValue);
-  } catch (err) {
-    console.error('Failed to save undo:', err);
-    state.shelf[key] = !previousValue;
-    renderBrowse();
-    renderShelfManager();
-    renderShelf();
-    renderNextBottles();
-    alert("Couldn't undo that — check your connection and try again.");
-  }
-}
-
 function makeGotItButton(bottleName) {
+  const key = normalize(bottleName);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'ghost-btn got-it-btn';
-  btn.textContent = 'Got it';
+  btn.dataset.bottleKey = key;
+  setGotItButtonVisual(btn, !!state.shelf[key]);
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    markBottleGot(bottleName);
+    toggleBottleGotInPlace(bottleName);
   });
   return btn;
 }
@@ -1984,8 +1959,7 @@ function renderUnlocksOneItem(group) {
   return item;
 }
 
-function renderOneBottleAway() {
-  const groups = collectOneBottleAway();
+function renderOneBottleAwayFromSnapshot(groups) {
   const emptyEl = document.getElementById('one-away-empty');
   const rowsEl = document.getElementById('one-away-rows');
   const unlocksBlock = document.getElementById('unlocks-one-block');
@@ -2057,13 +2031,9 @@ function bestPairBottles(candidates) {
   return best;
 }
 
-function renderBestPair() {
+function renderBestPairFromSnapshot(pair) {
   const el = document.getElementById('best-pair-line');
-  const candidates = collectCandidateBottles();
-  const single = bestSingleBottle(candidates);
-  const pair = candidates.length >= 2 ? bestPairBottles(candidates) : null;
-
-  if (!pair || !single || pair.count <= single.count) {
+  if (!pair) {
     el.hidden = true;
     el.textContent = '';
     el.onclick = null;
@@ -2121,11 +2091,10 @@ function renderMostUsedRow(item) {
   return row;
 }
 
-function renderMostUsed() {
+function renderMostUsedFromSnapshot(list) {
   const section = document.getElementById('most-used-section');
   const rowsEl = document.getElementById('most-used-rows');
   const showAllBtn = document.getElementById('most-used-show-all');
-  const list = collectMostUsedMissing();
   rowsEl.innerHTML = '';
 
   if (list.length === 0) {
@@ -2146,12 +2115,34 @@ function renderMostUsed() {
   }
 }
 
-function renderNextBottles() {
+// Next Bottles freezes everything about its own display for the duration
+// of a single viewing — this snapshot is computed once per entry (see
+// renderNextBottles/switchView) and every row/count on the page is drawn
+// from it, never recomputed while the user is looking at it. Ticking a
+// bottle from here (toggleBottleGotInPlace) only ever updates that
+// bottle's own button in place; it deliberately never touches this.
+let nextBottlesSnapshot = null;
+
+function computeNextBottlesSnapshot() {
   const notMakeable = state.cocktails.filter(c => !isMakeable(c));
+  if (notMakeable.length === 0) return { allMakeable: true };
+
+  const groups = collectOneBottleAway();
+  const candidates = collectCandidateBottles();
+  const single = bestSingleBottle(candidates);
+  const pairRaw = candidates.length >= 2 ? bestPairBottles(candidates) : null;
+  const pair = (pairRaw && single && pairRaw.count > single.count) ? pairRaw : null;
+  const mostUsed = collectMostUsedMissing();
+
+  return { allMakeable: false, groups, pair, mostUsed };
+}
+
+function renderNextBottlesFromSnapshot() {
+  const snap = nextBottlesSnapshot;
   const allMakeableEmpty = document.getElementById('next-all-makeable-empty');
   const sectionsWrap = document.getElementById('next-bottles-sections');
 
-  if (notMakeable.length === 0) {
+  if (!snap || snap.allMakeable) {
     allMakeableEmpty.hidden = false;
     sectionsWrap.hidden = true;
     return;
@@ -2159,9 +2150,17 @@ function renderNextBottles() {
   allMakeableEmpty.hidden = true;
   sectionsWrap.hidden = false;
 
-  renderOneBottleAway();
-  renderBestPair();
-  renderMostUsed();
+  renderOneBottleAwayFromSnapshot(snap.groups);
+  renderBestPairFromSnapshot(snap.pair);
+  renderMostUsedFromSnapshot(snap.mostUsed);
+}
+
+// Only this entry point recomputes the snapshot — called when the user
+// switches into the Next Bottles tab (switchView), which covers leaving
+// and coming back, and a fresh page load always computes fresh anyway.
+function renderNextBottles() {
+  nextBottlesSnapshot = computeNextBottlesSnapshot();
+  renderNextBottlesFromSnapshot();
 }
 
 /* ---------------------------------------------------------
@@ -2262,12 +2261,9 @@ function wireNav() {
   document.getElementById('most-used-show-all').addEventListener('click', () => {
     const section = document.getElementById('most-used-section');
     section.dataset.showAll = section.dataset.showAll === 'true' ? 'false' : 'true';
-    renderMostUsed();
-  });
-  document.getElementById('toast-undo-btn').addEventListener('click', () => {
-    const handler = toastUndoHandler;
-    hideToast();
-    if (handler) handler();
+    // Re-render from the frozen snapshot, not a fresh recompute — showing
+    // more/fewer rows is just a display toggle, not new data.
+    renderMostUsedFromSnapshot(nextBottlesSnapshot ? nextBottlesSnapshot.mostUsed : []);
   });
 }
 
