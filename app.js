@@ -158,6 +158,8 @@ function rowToCocktail(row) {
     notes: row.notes || '',
     isFavorite: !!row.is_favorite,
     isMade: !!row.is_made,
+    variantOf: row.variant_of || null,
+    variantNote: row.variant_note || '',
   };
 }
 function cocktailToRow(cocktail) {
@@ -172,6 +174,8 @@ function cocktailToRow(cocktail) {
     notes: cocktail.notes || '',
     is_favorite: !!cocktail.isFavorite,
     is_made: !!cocktail.isMade,
+    variant_of: cocktail.variantOf || null,
+    variant_note: cocktail.variantNote || '',
   };
 }
 
@@ -1032,6 +1036,47 @@ function renderCard(cocktail, unitMode, opts) {
     card.appendChild(name);
   }
 
+  if (cocktail.variantOf) {
+    const original = state.cocktails.find(o => o.id === cocktail.variantOf);
+    if (original) {
+      const variantLine = document.createElement('p');
+      variantLine.className = 'card-variant-of';
+      variantLine.appendChild(document.createTextNode('Variant of '));
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'card-variant-link';
+      link.textContent = original.name;
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeBottleModal();
+        openCocktailModal(original, { showAvailability });
+      });
+      variantLine.appendChild(link);
+      card.appendChild(variantLine);
+      if (cocktail.variantNote) {
+        const noteEl = document.createElement('p');
+        noteEl.className = 'card-variant-note';
+        noteEl.textContent = cocktail.variantNote;
+        card.appendChild(noteEl);
+      }
+    }
+  }
+
+  const variantChildren = state.cocktails.filter(c => c.variantOf === cocktail.id);
+  if (variantChildren.length > 0) {
+    const variantsLink = document.createElement('button');
+    variantsLink.type = 'button';
+    variantsLink.className = 'card-variants-link';
+    variantsLink.textContent = `${variantChildren.length} ${variantChildren.length === 1 ? 'variant' : 'variants'}`;
+    variantsLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openVariantCardsModal(cocktail, variantChildren);
+    });
+    card.appendChild(variantsLink);
+  }
+
   const glassLabel = getGlassLabel(cocktail);
   if (glassLabel) {
     const glass = document.createElement('p');
@@ -1288,6 +1333,7 @@ function renderBottleModalContent(title, cocktails) {
 
 function openBottleListModal(title, cocktails) {
   activeBottleModal = true;
+  document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
   renderBottleModalContent(title, cocktails);
   document.getElementById('bottle-modal-overlay').hidden = false;
   document.body.classList.add('modal-open');
@@ -1295,6 +1341,32 @@ function openBottleListModal(title, cocktails) {
 
 function openBottleModal(key, label) {
   openBottleListModal(label, cocktailsUsingBottle(key));
+}
+
+// Same overlay chrome, but with full cards instead of name/status rows —
+// used for an original cocktail's "N variants" link.
+function openVariantCardsModal(original, variants) {
+  activeBottleModal = true;
+  document.getElementById('bottle-modal-dialog').classList.add('is-card-view');
+  const slot = document.getElementById('bottle-modal-slot');
+  slot.innerHTML = '';
+  const heading = document.createElement('h2');
+  heading.className = 'bottle-modal-heading';
+  heading.textContent = `Variants of ${original.name}`;
+  slot.appendChild(heading);
+  const grid = document.createElement('div');
+  grid.className = 'card-grid bottle-modal-card-grid';
+  for (const c of variants) {
+    const card = renderCard(c, state.unit, { showAvailability: false });
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn')) return;
+      closeBottleModal();
+    });
+    grid.appendChild(card);
+  }
+  slot.appendChild(grid);
+  document.getElementById('bottle-modal-overlay').hidden = false;
+  document.body.classList.add('modal-open');
 }
 
 function closeBottleModal() {
@@ -2376,6 +2448,80 @@ function updateIngredientDatalist() {
   datalist.innerHTML = collectIngredientNames().map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
 }
 
+/* ---------------------------------------------------------
+   Cocktail variants — a cocktail optionally points at another via
+   variantOf (one level only: variantOf never itself points to a
+   cocktail that has variantOf set — see resolveVariantOf).
+--------------------------------------------------------- */
+function cocktailHasVariants(id) {
+  return state.cocktails.some(c => c.variantOf === id);
+}
+
+function findCocktailByNameExcept(name, excludeId) {
+  const key = normalize(name);
+  if (!key) return null;
+  return state.cocktails.find(c => c.id !== excludeId && normalize(c.name) === key) || null;
+}
+
+// Resolves what a "Variant of" field's raw text should actually link to:
+// picking a cocktail that is itself a variant redirects one level up, to
+// that cocktail's own original.
+function resolveVariantOf(rawName, excludeId) {
+  const matched = findCocktailByNameExcept(rawName, excludeId);
+  if (!matched) return null;
+  if (matched.variantOf) {
+    const grandparent = state.cocktails.find(c => c.id === matched.variantOf);
+    if (grandparent) return { target: grandparent, redirectedFrom: matched };
+  }
+  return { target: matched, redirectedFrom: null };
+}
+
+function updateVariantOfDatalist() {
+  const datalist = document.getElementById('variant-of-datalist');
+  datalist.innerHTML = state.cocktails
+    .filter(c => c.id !== state.editingId)
+    .map(c => `<option value="${c.name.replace(/"/g, '&quot;')}"></option>`)
+    .join('');
+}
+
+function updateVariantOfHint() {
+  const input = document.getElementById('field-variant-of');
+  const hint = document.getElementById('variant-of-hint');
+  const noteField = document.getElementById('variant-note-field');
+  const raw = input.value.trim();
+  if (!raw) {
+    hint.hidden = true;
+    hint.textContent = '';
+    noteField.hidden = true;
+    return;
+  }
+  const resolved = resolveVariantOf(raw, state.editingId);
+  if (!resolved) {
+    hint.hidden = true;
+    hint.textContent = '';
+    noteField.hidden = true;
+    return;
+  }
+  noteField.hidden = false;
+  if (resolved.redirectedFrom) {
+    hint.hidden = false;
+    hint.textContent = `"${resolved.redirectedFrom.name}" is itself a variant of "${resolved.target.name}" — this will link to "${resolved.target.name}" instead.`;
+  } else {
+    hint.hidden = true;
+    hint.textContent = '';
+  }
+}
+
+function resetVariantFields() {
+  document.getElementById('variant-locked-message').hidden = true;
+  document.getElementById('variant-of-field').hidden = false;
+  document.getElementById('field-variant-of').value = '';
+  document.getElementById('variant-note-field').hidden = true;
+  document.getElementById('field-variant-note').value = '';
+  document.getElementById('variant-of-hint').hidden = true;
+  document.getElementById('variant-of-hint').textContent = '';
+}
+
 function setFormMode(mode, cocktail) {
   const heading = document.getElementById('add-form-heading');
   const submitBtn = document.getElementById('form-submit-btn');
@@ -2421,6 +2567,23 @@ function startEdit(cocktail) {
     }));
   }
 
+  updateVariantOfDatalist();
+  const hasVariants = cocktailHasVariants(cocktail.id);
+  document.getElementById('variant-locked-message').hidden = !hasVariants;
+  document.getElementById('variant-of-field').hidden = hasVariants;
+  document.getElementById('variant-of-hint').hidden = true;
+  document.getElementById('variant-of-hint').textContent = '';
+  if (hasVariants) {
+    document.getElementById('field-variant-of').value = '';
+    document.getElementById('variant-note-field').hidden = true;
+    document.getElementById('field-variant-note').value = '';
+  } else {
+    const original = cocktail.variantOf ? state.cocktails.find(c => c.id === cocktail.variantOf) : null;
+    document.getElementById('field-variant-of').value = original ? original.name : '';
+    document.getElementById('field-variant-note').value = cocktail.variantNote || '';
+    document.getElementById('variant-note-field').hidden = !original;
+  }
+
   setFormMode('edit', cocktail);
   document.getElementById('form-status').textContent = '';
   document.getElementById('view-add').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2431,6 +2594,8 @@ function cancelEdit() {
   document.getElementById('add-form').reset();
   resetIngredientRows();
   resetGlassField();
+  resetVariantFields();
+  updateVariantOfDatalist();
   setFormMode('add');
   document.getElementById('form-status').textContent = '';
 
@@ -2457,9 +2622,16 @@ async function deleteCocktail(id) {
     return;
   }
   state.cocktails = state.cocktails.filter(c => c.id !== id);
+  // The database already cleared variant_of on this cocktail's variants
+  // (on delete set null) — mirror that locally so they show up as
+  // standalone cocktails immediately, not after a reload.
+  for (const c of state.cocktails) {
+    if (c.variantOf === id) c.variantOf = null;
+  }
   if (state.editingId === id) cancelEdit();
   updateCategoryDatalist();
   updateIngredientDatalist();
+  updateVariantOfDatalist();
   renderBrowse();
   renderShelfManager();
   renderShelf();
@@ -2471,6 +2643,7 @@ function wireAddForm() {
   });
 
   document.getElementById('cancel-edit-btn').addEventListener('click', cancelEdit);
+  document.getElementById('field-variant-of').addEventListener('input', updateVariantOfHint);
 
   document.getElementById('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2522,7 +2695,21 @@ function wireAddForm() {
       return;
     }
 
-    const cocktailData = { name, glassType, glassCustom, ingredients, instructions, garnish, notes };
+    let variantOf = null;
+    let variantNote = '';
+    const lockedByOwnVariants = state.editingId ? cocktailHasVariants(state.editingId) : false;
+    if (!lockedByOwnVariants) {
+      const rawVariantOf = document.getElementById('field-variant-of').value.trim();
+      if (rawVariantOf) {
+        const resolved = resolveVariantOf(rawVariantOf, state.editingId);
+        if (resolved) {
+          variantOf = resolved.target.id;
+          variantNote = document.getElementById('field-variant-note').value.trim();
+        }
+      }
+    }
+
+    const cocktailData = { name, glassType, glassCustom, ingredients, instructions, garnish, notes, variantOf, variantNote };
     const submitBtn = document.getElementById('form-submit-btn');
     submitBtn.disabled = true;
     statusEl.style.color = '#5b4d2e';
@@ -2568,10 +2755,12 @@ function wireAddForm() {
       e.target.reset();
       resetIngredientRows();
       resetGlassField();
+      resetVariantFields();
     }
 
     updateCategoryDatalist();
     updateIngredientDatalist();
+    updateVariantOfDatalist();
     renderBrowse();
     renderShelfManager();
     renderShelf();
@@ -2583,7 +2772,15 @@ function wireAddForm() {
 --------------------------------------------------------- */
 function wireExportImport() {
   document.getElementById('export-btn').addEventListener('click', () => {
-    const payload = { cocktails: state.cocktails, shelf: state.shelf, exportedAt: new Date().toISOString() };
+    // variantOfName is derived, not stored — included so a variant link
+    // can still be matched by name on import into a different install
+    // where ids won't correspond to anything.
+    const exportCocktails = state.cocktails.map(c => {
+      if (!c.variantOf) return c;
+      const original = state.cocktails.find(o => o.id === c.variantOf);
+      return original ? { ...c, variantOfName: original.name } : c;
+    });
+    const payload = { cocktails: exportCocktails, shelf: state.shelf, exportedAt: new Date().toISOString() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2633,9 +2830,12 @@ function wireExportImport() {
       );
       if (!proceed) { e.target.value = ''; return; }
 
+      const idRemap = new Map(); // original exported id -> final assigned id
       const prepared = [];
       for (const c of toAdd) {
+        const originalId = c.id;
         if (!c.id) c.id = uid();
+        if (originalId) idRemap.set(originalId, c.id);
         if (!c.notes) c.notes = '';
         normalizeGlass(c);
         prepared.push(c);
@@ -2643,10 +2843,29 @@ function wireExportImport() {
       for (const c of toReplace) {
         const key = normalize(c.name);
         const existing = existingByKey.get(key);
+        const originalId = c.id;
         c.id = existing.id; // keep the existing row's id so this is an update, not a duplicate
+        if (originalId) idRemap.set(originalId, c.id);
         if (!c.notes) c.notes = '';
         normalizeGlass(c);
         prepared.push(c);
+      }
+
+      // Resolve variantOf for every imported cocktail: an id match wins
+      // (remapped if this import reassigned it, or a live id already in the
+      // collection); otherwise fall back to matching variantOfName by
+      // name; otherwise the link is dropped but the cocktail is still
+      // imported/kept.
+      const finalIdByName = new Map(state.cocktails.map(c => [normalize(c.name), c.id]));
+      for (const c of prepared) finalIdByName.set(normalize(c.name), c.id);
+      const liveIds = new Set(state.cocktails.map(c => c.id));
+      for (const c of prepared) {
+        if (!c.variantOf) { c.variantOf = null; c.variantNote = c.variantNote || ''; continue; }
+        let target = idRemap.get(c.variantOf) || (liveIds.has(c.variantOf) ? c.variantOf : null);
+        if (!target && c.variantOfName) target = finalIdByName.get(normalize(c.variantOfName)) || null;
+        if (target === c.id) target = null; // never a variant of itself
+        c.variantOf = target || null;
+        c.variantNote = target ? (c.variantNote || '') : '';
       }
 
       try {
@@ -2676,6 +2895,7 @@ function wireExportImport() {
 
       updateCategoryDatalist();
       updateIngredientDatalist();
+      updateVariantOfDatalist();
       renderBrowse();
       renderShelfManager();
       renderShelf();
@@ -2705,6 +2925,7 @@ async function init() {
   await loadState();
   updateCategoryDatalist();
   updateIngredientDatalist();
+  updateVariantOfDatalist();
   renderBrowse();
   renderShelfManager();
   renderShelf();

@@ -165,8 +165,20 @@
           <textarea name="notes" id="field-notes" rows="3" placeholder="Tweaks, history, who you made it for..."></textarea>
         </label>
 
+        <p class="field-hint" id="variant-locked-message" hidden>This cocktail already has its own variants, so it can't be made a variant of something else.</p>
+        <label class="field" id="variant-of-field">
+          <span>Variant of <em>(optional)</em></span>
+          <input type="text" id="field-variant-of" list="variant-of-datalist" placeholder="Start typing a cocktail name…" autocomplete="off" />
+        </label>
+        <p class="field-hint" id="variant-of-hint" hidden></p>
+        <label class="field" id="variant-note-field" hidden>
+          <span>What's different <em>(optional)</em></span>
+          <input type="text" id="field-variant-note" placeholder="e.g. Mezcal instead of gin" />
+        </label>
+
         <datalist id="category-datalist"></datalist>
         <datalist id="ingredient-datalist"></datalist>
+        <datalist id="variant-of-datalist"></datalist>
 
         <div class="form-buttons">
           <button type="submit" class="primary-btn" id="form-submit-btn">Save cocktail</button>
