@@ -2144,13 +2144,14 @@ function renderBestPairRow(pair) {
 }
 
 function renderBestPairFromSnapshot(pair) {
+  const section = document.getElementById('best-pair-section');
   const container = document.getElementById('best-pair-row-container');
   container.innerHTML = '';
   if (!pair) {
-    container.hidden = true;
+    section.hidden = true;
     return;
   }
-  container.hidden = false;
+  section.hidden = false;
   container.appendChild(renderBestPairRow(pair));
 }
 

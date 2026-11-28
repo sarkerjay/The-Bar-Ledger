@@ -104,6 +104,7 @@
         <div id="next-bottles-sections">
           <section class="next-section">
             <h3>One bottle away</h3>
+            <p class="next-section-intro">Buy one of these and you can make these cocktails straight away.</p>
             <p class="empty-state" id="one-away-empty" hidden>Nothing is one bottle away right now. Check Most used below for your next buy.</p>
             <div id="one-away-rows"></div>
             <div class="unlocks-one-block" id="unlocks-one-block" hidden>
@@ -112,10 +113,15 @@
             </div>
           </section>
 
-          <div id="best-pair-row-container" hidden></div>
+          <section class="next-section" id="best-pair-section" hidden>
+            <h3>Best two bottles</h3>
+            <p class="next-section-intro">The pair that unlocks the most cocktails together.</p>
+            <div id="best-pair-row-container"></div>
+          </section>
 
           <section class="next-section" id="most-used-section" hidden>
             <h3>Most used bottles you don't have</h3>
+            <p class="next-section-intro">Bottles you don't have that appear in the most recipes.</p>
             <div id="most-used-rows"></div>
             <button type="button" class="ghost-btn" id="most-used-show-all" hidden>Show all</button>
           </section>

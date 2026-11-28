@@ -1255,15 +1255,27 @@ body.modal-open { overflow: hidden; }
   margin: 0 0 22px;
 }
 
-.next-section { margin-bottom: 30px; }
+/* One consistent spacing scale for the whole page: 40px between
+   sections, 24px between a section's heading block (heading + its
+   explainer line) and its rows, 8-10px between rows within a section —
+   see .one-away-row/.most-used-row/.unlocks-one-grid below. */
+.next-section { margin-bottom: 40px; }
+.next-section:last-child { margin-bottom: 0; }
 
 .next-section h3 {
   font-family: var(--font-display);
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--gold-bright);
-  margin: 0 0 14px;
+  margin: 0 0 6px;
   letter-spacing: 0.02em;
+}
+
+/* Never link-colored — this is explanatory text, not a control. */
+.next-section-intro {
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+  margin: 0 0 24px;
 }
 
 .next-section h4 {
@@ -1280,6 +1292,7 @@ body.modal-open { overflow: hidden; }
   gap: 12px;
   margin-bottom: 10px;
 }
+.one-away-row:last-child { margin-bottom: 0; }
 
 .one-away-details {
   flex: 1;
@@ -1296,17 +1309,25 @@ body.modal-open { overflow: hidden; }
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 10px;
-  padding: 12px 0;
+  padding: 12px 10px;
+  margin: 0 -10px;
+  border-radius: var(--radius);
   list-style: none;
 }
 .one-away-details summary::-webkit-details-marker { display: none; }
 .one-away-details summary::before {
   content: "\25B8";
   color: var(--gold);
+  transition: transform 0.15s ease;
 }
-.one-away-details[open] summary::before { content: "\25BE"; }
+.one-away-details[open] summary::before { content: "\25B8"; transform: rotate(90deg); }
+.one-away-details summary:hover,
+.one-away-details summary:focus-visible { background: rgba(198, 153, 47, 0.1); }
 
-.bottle-name { font-weight: 700; color: var(--paper); }
+/* A bottle name wherever it's mentioned — brass, underlined only on
+   hover/focus so the default state reads calm but still distinct from
+   plain text. */
+.bottle-name { font-weight: 700; color: var(--gold); }
 
 .unlocks-badge {
   background: var(--gold);
@@ -1351,6 +1372,7 @@ body.modal-open { overflow: hidden; }
   align-self: flex-start;
   white-space: nowrap;
   margin-top: 2px;
+  min-height: 44px;
   border-color: var(--ink-line);
   color: var(--paper);
 }
@@ -1411,9 +1433,13 @@ body.modal-open { overflow: hidden; }
   padding: 0;
   font-family: inherit;
   cursor: pointer;
-  text-decoration: underline;
+  text-decoration: none;
 }
-.bottle-name-link:hover { color: var(--gold-bright); }
+.bottle-name-link:hover,
+.bottle-name-link:focus-visible {
+  text-decoration: underline;
+  color: var(--gold-bright);
+}
 
 .most-used-row {
   display: flex;
@@ -1424,8 +1450,9 @@ body.modal-open { overflow: hidden; }
   background: var(--ink-soft);
   border: 1px solid var(--ink-line);
   border-radius: var(--radius);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
+.most-used-row:last-child { margin-bottom: 0; }
 
 .most-used-text-wrap {
   display: flex;
@@ -1604,8 +1631,14 @@ body.modal-open { overflow: hidden; }
 
   .card-made-btn { padding: 8px 14px; }
 
-  /* Next Bottles: the Got it button drops below its row instead of
-     squeezing beside a collapsible row/unlocks-one item. */
+  /* Next Bottles: the Got it button (and, for most-used rows, the badge
+     text above it) drops below the name instead of squeezing beside a
+     collapsible row/unlocks-one item/most-used row, and the spacing
+     scale shrinks proportionally (40/24/10px -> 28/16/8px). */
   .one-away-row { flex-direction: column; align-items: stretch; }
   .unlocks-one-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  .most-used-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .next-section { margin-bottom: 28px; }
+  .next-section-intro { margin-bottom: 16px; }
+  .one-away-row, .most-used-row { margin-bottom: 8px; }
 }
