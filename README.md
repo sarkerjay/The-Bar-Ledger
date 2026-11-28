@@ -10,6 +10,14 @@ Go to [supabase.com](https://supabase.com), sign up free, and create a new proje
 ### 2. Create the tables
 In your new project, open **SQL Editor** (left sidebar) -> **New query**, paste in the contents of `schema.sql` from this folder, and click **Run**. This creates two tables: `cocktails` and `shelf`.
 
+### If you set this up before cocktail variants existed
+`schema.sql`'s `create table if not exists` won't add new columns to a `cocktails` table that already exists — that only happens for a brand new project. If yours predates cocktail variants, run this once by hand in the SQL Editor:
+```sql
+alter table cocktails add column variant_of text references cocktails(id) on delete set null;
+alter table cocktails add column variant_note text default '';
+```
+(`schema.sql` has the full comment on every such migration it's ever needed, in case you're catching up on more than one.)
+
 ### 3. Get your project's API keys
 In the project, go to **Settings -> API**. You'll need:
 - **Project URL**
@@ -83,6 +91,15 @@ If the app shows a red banner saying it can't reach the database, it's almost al
 **Units** — a toggle switches every card between oz, ml, and ratio. Ratio mode only reduces genuinely measured liquids (oz/ml/cl) to a whole-number ratio (e.g. a Daiquiri becomes "8 White Rum : 3 Lime Juice : 3 Simple Syrup"); dashes, bar spoons, and other non-volume amounts are listed underneath unchanged.
 
 **Glass icons** — Glass is a dropdown of common types (Coupe, Rocks, Highball, Martini/Nick & Nora, Copper Mug, and more), each with a small line-art icon shown next to the glass name on every card. "Other…" lets you name anything not in the list.
+
+**Next Bottles** — the fourth tab, with a badge showing how many cocktails are exactly one bottle away from makeable. Three parts, top to bottom:
+- *One bottle away* — one row per missing bottle, showing how many cocktails it would unlock; expand a row to see those cocktails as full cards, with the missing ingredient marked. Bottles that would only unlock one cocktail are grouped into a compact list instead of a full row.
+- *Best next pair* — when two bottles together would unlock more than the single best bottle would alone, a line names that pair and how many cocktails it unlocks.
+- *Most used bottles you don't have* — every bottle you're missing, ranked by how many cocktails call for it, with a note when some of those are already makeable thanks to a substitute.
+
+Every bottle name is clickable, opening a list of every cocktail that uses it (main ingredient or alternative), each marked makeable or missing — click any of those to jump to its own full card. Every row and the best-pair line has a "Got it" button: tick it straight from here and a toast lets you undo for a few seconds. My Shelf links here too, right under its own count, whenever something's one bottle away.
+
+**Cocktail variants** — when adding or editing a cocktail, the optional "Variant of" field links it to another cocktail already in your collection (e.g. a mezcal Negroni as a variant of the gin one), with a short "What's different" note. A variant shows "Variant of `<original>`" and its note under the title, linking back; the original shows a small "N variants" link opening all of them as cards. Variants are full cocktails everywhere else — they show up in Browse, My Shelf, search, and Next Bottles like any other recipe. A variant can't itself have variants (picking one as the "Variant of" for a third cocktail links to *its* original instead, one level only), and a cocktail that already has variants can't become one itself. Deleting an original un-links its variants rather than deleting them — they just become standalone cocktails. Export/import carry the link across backups, matching by name if the ids don't line up (e.g. restoring onto a different Supabase project).
 
 ## The oz ↔ ml conversion
 
