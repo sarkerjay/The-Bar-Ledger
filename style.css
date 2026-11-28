@@ -414,6 +414,18 @@ main { padding: 0; }
   margin: 0;
 }
 
+.next-bottles-line {
+  margin: 6px 0 0;
+}
+
+.next-bottles-link {
+  color: var(--gold-bright);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.next-bottles-link:hover { text-decoration: underline; color: var(--gold); }
+
 /* ---------------------------------------------------------
    Card grid
 --------------------------------------------------------- */

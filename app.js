@@ -1612,6 +1612,23 @@ function renderShelfManager() {
   container.appendChild(featuredCol);
 }
 
+// The "N more cocktails are one bottle away →" line under My Shelf's
+// result count — hidden entirely at 0, since there's nothing useful to
+// link to. Wired once (see wireNav) rather than re-attaching a listener
+// on every render.
+function updateNextBottlesLine() {
+  const wrap = document.getElementById('next-bottles-line');
+  const link = document.getElementById('next-bottles-link');
+  const n = state.cocktails.filter(c => oneBottleAwaySlot(c) !== null).length;
+  if (n === 0) {
+    wrap.hidden = true;
+    return;
+  }
+  const verb = n === 1 ? 'cocktail is' : 'cocktails are';
+  link.textContent = `${n} more ${verb} one bottle away →`;
+  wrap.hidden = false;
+}
+
 function renderShelf() {
   const hiddenCategories = shelfHiddenCategoryKeys();
   // The active tab just lost its only makeable cocktail (e.g. its last
@@ -1628,6 +1645,7 @@ function renderShelf() {
   syncUnitToggle('unit-toggle-shelf');
   syncMadeFilterToggle('made-filter-shelf', state.shelfMadeFilter);
   document.getElementById('count-shelf').textContent = shelfCountText();
+  updateNextBottlesLine();
 
   const grid = document.getElementById('shelf-grid');
   const empty = document.getElementById('shelf-empty');
@@ -1744,6 +1762,10 @@ function switchView(viewName) {
 function wireNav() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+  document.getElementById('next-bottles-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('next');
   });
 }
 
