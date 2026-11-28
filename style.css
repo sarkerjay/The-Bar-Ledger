@@ -189,6 +189,24 @@ main { padding: 0; }
   background: var(--dot-color, var(--gold));
 }
 
+/* A count badge trailing a rail row — plain number on Browse, a
+   makeable/total ratio on My Shelf (the makeable half in a brighter
+   green than --emerald itself, which is too dark to read reliably as
+   small text against this rail's near-black background). */
+.rail-count {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 0.78rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.rail-count-makeable {
+  color: #3F9C72;
+  font-weight: 700;
+}
+
 .category-btn.is-active {
   background: var(--ink-soft);
   color: var(--gold-bright);
@@ -374,6 +392,26 @@ main { padding: 0; }
   color: var(--paper-dim);
   font-style: italic;
   padding: 40px 0;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--gold-bright);
+  font-weight: 700;
+  font-style: normal;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.link-btn:hover { color: var(--gold); }
+
+.result-summary { margin-bottom: 10px; }
+
+.result-count {
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+  margin: 0;
 }
 
 /* ---------------------------------------------------------

@@ -49,6 +49,9 @@
             <input type="search" id="search-browse" class="search-input" placeholder="Search name, ingredient, garnish, notes…" aria-label="Search cocktails" />
           </div>
         </div>
+        <div class="result-summary">
+          <p class="result-count" id="count-browse" aria-live="polite"></p>
+        </div>
         <div class="card-grid" id="browse-grid"></div>
         <p class="empty-state" id="browse-empty" hidden>No cocktails in this category yet. Add one from the "Add Cocktail" tab.</p>
       </div>
@@ -78,6 +81,9 @@
           <div class="search-wrap">
             <input type="search" id="search-shelf" class="search-input" placeholder="Search name, ingredient, garnish, notes…" aria-label="Search cocktails" />
           </div>
+        </div>
+        <div class="result-summary">
+          <p class="result-count" id="count-shelf" aria-live="polite"></p>
         </div>
         <div class="card-grid" id="shelf-grid"></div>
         <p class="empty-state" id="shelf-empty" hidden>Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.</p>

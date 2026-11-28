@@ -555,6 +555,47 @@ function cocktailMatchesMadeFilter(cocktail, filter) {
   return true; // 'all'
 }
 
+// The noun phrase after a Browse result count, e.g. "cocktails", "favourite
+// cocktails", "gin cocktails" — singular only when n (the number it's
+// immediately trailing) is 1, so it's never "1 cocktails".
+function categoryCountNoun(key, n) {
+  const word = n === 1 ? 'cocktail' : 'cocktails';
+  if (key === 'all') return word;
+  if (key === FAVORITES_KEY) return `favourite ${word}`;
+  const cat = collectCategories().find(c => c.key === key);
+  return `${(cat ? cat.label : 'Other').toLowerCase()} ${word}`;
+}
+
+// "26 gin cocktails" (no search) or "2 of 26 gin cocktails" (searching) —
+// the second number is always the category/favourites population *before*
+// search, per the shared result-count rules.
+function browseCountText() {
+  const categoryPop = state.cocktails.filter(c => cocktailMatchesCategory(c, state.browseCategory));
+  const n = categoryPop.length;
+  const query = (state.browseSearch || '').trim();
+  const noun = categoryCountNoun(state.browseCategory, n);
+  if (!query) return `${n} ${noun}`;
+  const m = categoryPop.filter(c => cocktailMatchesSearch(c, query)).length;
+  return `${m} of ${n} ${noun}`;
+}
+
+// "46 of 88 cocktails makeable" (no search — the baseline ratio) or
+// "3 of 46 makeable" (searching — narrows *within* the makeable set, so
+// the denominator becomes however many were makeable a moment ago, not
+// the category's full total).
+function shelfCountText() {
+  const categoryPop = state.cocktails.filter(c => cocktailMatchesCategory(c, state.shelfCategory));
+  const total = categoryPop.length;
+  const makeableCount = categoryPop.filter(isMakeable).length;
+  const query = (state.shelfSearch || '').trim();
+  if (!query) {
+    const word = total === 1 ? 'cocktail' : 'cocktails';
+    return `${makeableCount} of ${total} ${word} makeable`;
+  }
+  const matches = categoryPop.filter(c => isMakeable(c) && cocktailMatchesSearch(c, query)).length;
+  return `${matches} of ${makeableCount} makeable`;
+}
+
 // Favorited cocktails first (A-Z among themselves), then everything else
 // (A-Z) — used everywhere a grid of cocktails gets sorted.
 function compareCocktails(a, b) {
@@ -871,22 +912,38 @@ function buildIngredientLines(cocktail, unitMode) {
 /* ---------------------------------------------------------
    Rendering: category rails
 --------------------------------------------------------- */
+// A per-category count badge beside each rail row — 'browse' just shows
+// how many cocktails match that category; 'shelf' shows "makeable/total"
+// with the makeable half in emerald, so you can see at a glance which
+// categories are worth exploring without leaving the rail. Omitted
+// entirely when countsMode is falsy (not currently used anywhere, kept
+// in case a future caller wants the plain rail with no numbers).
+function railCountHtml(key, countsMode) {
+  if (!countsMode) return '';
+  const pop = state.cocktails.filter(c => cocktailMatchesCategory(c, key));
+  if (countsMode === 'shelf') {
+    const makeable = pop.filter(isMakeable).length;
+    return `<span class="rail-count"><span class="rail-count-makeable">${makeable}</span>/${pop.length}</span>`;
+  }
+  return `<span class="rail-count">${pop.length}</span>`;
+}
+
 // hiddenKeys (optional) lets a caller suppress specific category rows —
 // used by the shelf rail to hide categories with no currently-makeable
 // cocktail, while the browse rail (which passes nothing) always shows
 // every category regardless of how many cocktails currently match it.
-function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
+function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, countsMode) {
   const hidden = hiddenKeys || new Set();
   containerEl.innerHTML = '';
   const favBtn = document.createElement('button');
   favBtn.className = 'category-btn category-btn-favorites' + (activeKey === FAVORITES_KEY ? ' is-active' : '');
-  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites`;
+  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites${railCountHtml(FAVORITES_KEY, countsMode)}`;
   favBtn.addEventListener('click', () => onSelect(FAVORITES_KEY));
   containerEl.appendChild(favBtn);
 
   const allBtn = document.createElement('button');
   allBtn.className = 'category-btn' + (activeKey === 'all' ? ' is-active' : '');
-  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails`;
+  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails${railCountHtml('all', countsMode)}`;
   allBtn.addEventListener('click', () => onSelect('all'));
   containerEl.appendChild(allBtn);
 
@@ -896,7 +953,7 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'category-btn' + (activeKey === cat.key ? ' is-active' : '');
-    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}`;
+    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}${railCountHtml(cat.key, countsMode)}`;
     btn.addEventListener('click', () => onSelect(cat.key));
     containerEl.appendChild(btn);
   }
@@ -1164,13 +1221,34 @@ function wireModal() {
 /* ---------------------------------------------------------
    Rendering: Browse view
 --------------------------------------------------------- */
+// Zero results while a search is active gets its own message + a "Clear
+// search" button, instead of the view's generic "nothing here" copy — el
+// is the existing <p class="empty-state"> for that grid (rebuilt from
+// scratch each call, since it swaps between the two states).
+function renderSearchEmptyState(el, query, defaultMessage, onClear) {
+  const q = (query || '').trim();
+  el.innerHTML = '';
+  if (!q) {
+    el.textContent = defaultMessage;
+    return;
+  }
+  el.appendChild(document.createTextNode(`No cocktails match "${q}". `));
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'link-btn';
+  btn.textContent = 'Clear search';
+  btn.addEventListener('click', onClear);
+  el.appendChild(btn);
+}
+
 function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
     state.browseCategory = key;
     renderBrowse();
-  });
+  }, null, 'browse');
   syncUnitToggle('unit-toggle-browse');
   syncMadeFilterToggle('made-filter-browse', state.browseMadeFilter);
+  document.getElementById('count-browse').textContent = browseCountText();
 
   const grid = document.getElementById('browse-grid');
   const empty = document.getElementById('browse-empty');
@@ -1183,6 +1261,11 @@ function renderBrowse() {
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
+    renderSearchEmptyState(empty, state.browseSearch, 'No cocktails in this category yet. Add one from the "Add Cocktail" tab.', () => {
+      state.browseSearch = '';
+      document.getElementById('search-browse').value = '';
+      renderBrowse();
+    });
     empty.hidden = false;
   } else {
     empty.hidden = true;
@@ -1541,9 +1624,10 @@ function renderShelf() {
   renderCategoryRail(document.getElementById('shelf-categories'), state.shelfCategory, (key) => {
     state.shelfCategory = key;
     renderShelf();
-  }, hiddenCategories);
+  }, hiddenCategories, 'shelf');
   syncUnitToggle('unit-toggle-shelf');
   syncMadeFilterToggle('made-filter-shelf', state.shelfMadeFilter);
+  document.getElementById('count-shelf').textContent = shelfCountText();
 
   const grid = document.getElementById('shelf-grid');
   const empty = document.getElementById('shelf-empty');
@@ -1557,6 +1641,11 @@ function renderShelf() {
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
+    renderSearchEmptyState(empty, state.shelfSearch, 'Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.', () => {
+      state.shelfSearch = '';
+      document.getElementById('search-shelf').value = '';
+      renderShelf();
+    });
     empty.hidden = false;
   } else {
     empty.hidden = true;
