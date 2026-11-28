@@ -2226,10 +2226,10 @@ function renderMostUsedFromSnapshot(list) {
   section.hidden = false;
 
   const showAll = section.dataset.showAll === 'true';
-  const visible = showAll ? list : list.slice(0, 10);
+  const visible = showAll ? list : list.slice(0, 6);
   for (const item of visible) rowsEl.appendChild(renderMostUsedRow(item));
 
-  if (list.length > 10) {
+  if (list.length > 6) {
     showAllBtn.hidden = false;
     showAllBtn.textContent = showAll ? 'Show fewer' : 'Show all';
   } else {
