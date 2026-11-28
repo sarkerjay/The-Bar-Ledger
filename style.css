@@ -1299,16 +1299,17 @@ body.modal-open { overflow: hidden; }
   align-items: flex-start;
   gap: 12px;
   margin-bottom: 10px;
-}
-.one-away-row:last-child { margin-bottom: 0; }
-
-.one-away-details {
-  flex: 1;
-  min-width: 0;
   background: var(--ink-soft);
   border: 1px solid var(--ink-line);
   border-radius: var(--radius);
   padding: 0 14px;
+}
+.one-away-row:last-child { margin-bottom: 0; }
+.one-away-row .got-it-btn { margin: 12px 0; }
+
+.one-away-details {
+  flex: 1;
+  min-width: 0;
 }
 
 .one-away-details summary {
@@ -1557,6 +1558,7 @@ body.modal-open { overflow: hidden; }
     min-height: 40px;
   }
   .ghost-btn { padding: 9px 12px; min-height: 40px; }
+  .got-it-btn { min-height: 44px; }
 
   /* Toolbar: let the made-filter toggle and the search box each drop to
      their own full-width row instead of squeezing in next to the unit
