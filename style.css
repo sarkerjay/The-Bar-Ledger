@@ -683,6 +683,63 @@ body.modal-open { overflow: hidden; }
   border-top-width: 5px;
 }
 
+.bottle-modal-dialog {
+  max-width: 480px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--paper-line);
+  border-top: 3px solid var(--gold);
+}
+#bottle-modal-slot { padding: 34px 30px 26px; }
+
+.bottle-modal-heading {
+  font-family: 'Cinzel', serif;
+  font-size: 1.3rem;
+  color: var(--ink);
+  margin: 0 0 18px;
+}
+
+.bottle-modal-empty {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.bottle-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bottle-modal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--paper-line);
+  padding: 10px 2px;
+  font-family: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.bottle-modal-row:last-child { border-bottom: none; }
+.bottle-modal-row:hover { background: rgba(198, 153, 47, 0.12); }
+
+.bottle-modal-cocktail-name { font-weight: 600; }
+
+.bottle-modal-status {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.bottle-modal-status.is-makeable { color: var(--emerald); }
+.bottle-modal-status.is-missing { color: var(--burgundy); }
+
 .modal-name-row {
   display: flex;
   align-items: center;
@@ -1309,14 +1366,30 @@ body.modal-open { overflow: hidden; }
 .unlocks-one-cocktail { color: var(--paper); }
 
 .best-pair-line {
+  display: block;
+  width: 100%;
   background: var(--ink-soft);
   border: 1px solid var(--gold);
   border-radius: var(--radius);
   padding: 12px 16px;
   margin: 0 0 30px;
   font-size: 0.92rem;
+  font-family: inherit;
   color: var(--paper);
+  text-align: left;
+  cursor: pointer;
 }
+.best-pair-line:hover { border-color: var(--gold-bright); }
+
+.bottle-name-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.bottle-name-link:hover { color: var(--gold-bright); }
 
 .most-used-row {
   display: flex;
