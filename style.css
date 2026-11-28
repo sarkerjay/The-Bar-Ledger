@@ -143,6 +143,7 @@ button, input, select, textarea {
   display: inline-flex;
   align-items: center;
 }
+.ghost-btn[hidden] { display: none; }
 
 .ghost-btn:hover { border-color: var(--gold); color: var(--gold-bright); }
 
@@ -1638,10 +1639,10 @@ body.modal-open { overflow: hidden; }
 
   .card-made-btn { padding: 8px 14px; }
 
-  /* Next Bottles: the Got it button (and, for most-used rows, the badge
-     text above it) drops below the name instead of squeezing beside a
-     collapsible row/unlocks-one item/most-used row, and the spacing
-     scale shrinks proportionally (40/24/10px -> 28/16/8px). */
+  /* Next Bottles: the Got it button drops below the row's own text
+     instead of squeezing beside a collapsible row/unlocks-one
+     item/most-used row, and the spacing scale shrinks proportionally
+     (40/24/10px -> 28/16/8px). */
   .one-away-row { flex-direction: column; align-items: stretch; }
   .unlocks-one-item { flex-direction: column; align-items: stretch; gap: 8px; }
   .most-used-row { flex-direction: column; align-items: stretch; gap: 8px; }
