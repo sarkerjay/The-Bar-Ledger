@@ -518,6 +518,32 @@ main { padding: 0; }
   font-weight: 700;
 }
 
+/* The one ingredient standing between this card and makeable, in a
+   Next Bottles expanded row — burgundy like every other "missing"
+   signal in the app, with a small diamond marker rather than a
+   strikethrough (it's not being crossed off, just called out). */
+.card-ingredients li.ingredient-missing {
+  color: var(--burgundy);
+  font-weight: 700;
+}
+.card-ingredients li.ingredient-missing::before {
+  content: "◆";
+  margin-right: 6px;
+  font-size: 0.7em;
+  vertical-align: middle;
+}
+
+/* Small tag at the top of a card shown inside a Next Bottles expanded
+   row — same burgundy as the missing-ingredient line below it. */
+.card-missing-tag {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--burgundy);
+  margin: 0 0 4px;
+}
+
 /* Same muted brown/italic treatment as .card-glass — reads as a quiet
    aside, not a warning, sitting comfortably on the parchment card. */
 .ingredient-optional-tag {
@@ -1137,6 +1163,180 @@ body.modal-open { overflow: hidden; }
 }
 
 /* ---------------------------------------------------------
+   Nav badge — count pill on the Next Bottles tab
+--------------------------------------------------------- */
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--burgundy);
+  color: var(--paper);
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.nav-btn.is-active .nav-badge { background: var(--ink); color: var(--gold-bright); }
+
+/* ---------------------------------------------------------
+   Next Bottles view
+--------------------------------------------------------- */
+.next-bottles-view { max-width: 920px; }
+
+.next-bottles-heading {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 0 0 22px;
+}
+
+.next-section { margin-bottom: 30px; }
+
+.next-section h3 {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--gold-bright);
+  margin: 0 0 14px;
+  letter-spacing: 0.02em;
+}
+
+.next-section h4 {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--paper-dim);
+  margin: 18px 0 10px;
+}
+
+.one-away-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.one-away-details {
+  flex: 1;
+  min-width: 0;
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  padding: 0 14px;
+}
+
+.one-away-details summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 12px 0;
+  list-style: none;
+}
+.one-away-details summary::-webkit-details-marker { display: none; }
+.one-away-details summary::before {
+  content: "\25B8";
+  color: var(--gold);
+}
+.one-away-details[open] summary::before { content: "\25BE"; }
+
+.bottle-name { font-weight: 700; color: var(--paper); }
+
+.unlocks-badge {
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.one-away-names {
+  color: var(--paper-dim);
+  font-size: 0.82rem;
+  flex-basis: 100%;
+}
+
+.one-away-body {
+  padding: 2px 0 16px;
+}
+
+.got-it-btn {
+  flex-shrink: 0;
+  align-self: flex-start;
+  white-space: nowrap;
+  margin-top: 2px;
+  border-color: var(--ink-line);
+  color: var(--paper);
+}
+.got-it-btn:hover { border-color: var(--gold); color: var(--gold-bright); }
+
+.unlocks-one-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@media (min-width: 900px) {
+  .unlocks-one-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.unlocks-one-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+
+.unlocks-one-text {
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unlocks-one-cocktail { color: var(--paper); }
+
+.best-pair-line {
+  background: var(--ink-soft);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin: 0 0 30px;
+  font-size: 0.92rem;
+  color: var(--paper);
+}
+
+.most-used-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+}
+
+.most-used-text {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------
    Responsive
 --------------------------------------------------------- */
 @media (max-width: 780px) {
@@ -1294,4 +1494,9 @@ body.modal-open { overflow: hidden; }
   }
 
   .card-made-btn { padding: 8px 14px; }
+
+  /* Next Bottles: the Got it button drops below its row instead of
+     squeezing beside a collapsible row/unlocks-one item. */
+  .one-away-row { flex-direction: column; align-items: stretch; }
+  .unlocks-one-item { flex-direction: column; align-items: stretch; gap: 8px; }
 }
