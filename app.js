@@ -1283,10 +1283,11 @@ function wireModal() {
 }
 
 /* ---------------------------------------------------------
-   Bottle overlay — lists the cocktails behind a bottle name (Next
-   Bottles) or behind a "best pair" of bottles, each marked makeable or
-   missing; clicking one opens its normal zoom view (above). Same modal
-   chrome/behavior as the cocktail zoom, just different content.
+   Bottle overlay — opened from any bottle name on Next Bottles, grouping
+   the cocktails behind it into what it would unlock alone, what else it
+   still needs, and where a substitute already covers it; clicking one
+   opens its normal zoom view (above). Same modal chrome/behavior as the
+   cocktail zoom, just different content.
 --------------------------------------------------------- */
 let activeBottleModal = false;
 
@@ -1399,7 +1400,9 @@ function renderBottleOverlayContent(key, label) {
 
 function openBottleModal(key, label) {
   activeBottleModal = true;
-  document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
+  const dialog = document.getElementById('bottle-modal-dialog');
+  dialog.classList.remove('is-card-view');
+  dialog.setAttribute('aria-label', label);
   renderBottleOverlayContent(key, label);
   document.getElementById('bottle-modal-overlay').hidden = false;
   document.body.classList.add('modal-open');
@@ -1409,12 +1412,15 @@ function openBottleModal(key, label) {
 // used for an original cocktail's "N variants" link.
 function openVariantCardsModal(original, variants) {
   activeBottleModal = true;
-  document.getElementById('bottle-modal-dialog').classList.add('is-card-view');
+  const dialog = document.getElementById('bottle-modal-dialog');
+  dialog.classList.add('is-card-view');
+  const title = `Variants of ${original.name}`;
+  dialog.setAttribute('aria-label', title);
   const slot = document.getElementById('bottle-modal-slot');
   slot.innerHTML = '';
   const heading = document.createElement('h2');
   heading.className = 'bottle-modal-heading';
-  heading.textContent = `Variants of ${original.name}`;
+  heading.textContent = title;
   slot.appendChild(heading);
   const grid = document.createElement('div');
   grid.className = 'card-grid bottle-modal-card-grid';
@@ -1861,11 +1867,10 @@ function renderShelfManager() {
   container.appendChild(featuredCol);
 }
 
-// The "N more cocktails are one bottle away →" line under My Shelf's
-// result count, and the matching nav badge on the Next Bottles tab —
-// same number, one place computing it, both hidden entirely at 0 since
-// there's nothing useful to link to. Wired once (see wireNav) rather
-// than re-attaching a listener on every render.
+// The "N more cocktails are one bottle away →" line at the top of the
+// "Manage what's on your shelf" panel, linking to Next Bottles — hidden
+// entirely at 0 since there's nothing useful to link to. Wired once
+// (see wireNav) rather than re-attaching a listener on every render.
 function updateNextBottlesIndicators() {
   const wrap = document.getElementById('next-bottles-line');
   const link = document.getElementById('next-bottles-link');
