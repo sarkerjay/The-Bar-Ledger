@@ -13,6 +13,8 @@ create table if not exists cocktails (
   notes text default '',
   is_favorite boolean not null default false,
   is_made boolean not null default false,
+  variant_of text references cocktails(id) on delete set null,
+  variant_note text default '',
   created_at timestamptz default now()
 );
 
@@ -22,6 +24,13 @@ create table if not exists cocktails (
 -- table). Run this once by hand in the SQL Editor instead:
 --   alter table cocktails add column is_favorite boolean not null default false;
 --   alter table cocktails add column is_made boolean not null default false;
+
+-- Same for `variant_of`/`variant_note` (added for cocktail variants — a
+-- variant links back to the id of the cocktail it's a variant of; deleting
+-- the original sets this to null on its variants rather than deleting them,
+-- turning them into standalone cocktails):
+--   alter table cocktails add column variant_of text references cocktails(id) on delete set null;
+--   alter table cocktails add column variant_note text default '';
 
 create table if not exists shelf (
   key text primary key,
