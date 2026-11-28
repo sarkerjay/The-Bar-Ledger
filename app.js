@@ -1044,6 +1044,21 @@ function renderCard(cocktail, unitMode, opts) {
       });
       variantLine.appendChild(link);
       card.appendChild(variantLine);
+
+      const changes = formatIngredientChanges(original, cocktail);
+      const changesLine = document.createElement('p');
+      changesLine.className = 'card-variant-changes';
+      if (changes.length > 0) {
+        changesLine.appendChild(document.createTextNode('Ingredient changes: '));
+        const detail = document.createElement('span');
+        detail.className = 'card-variant-changes-detail';
+        detail.textContent = changes.join(' · ');
+        changesLine.appendChild(detail);
+      } else {
+        changesLine.textContent = 'Same ingredients, different method.';
+      }
+      card.appendChild(changesLine);
+
       if (cocktail.variantNote) {
         const noteEl = document.createElement('p');
         noteEl.className = 'card-variant-note';
@@ -2483,6 +2498,7 @@ function createIngredientRow(prefill) {
   wrapper.querySelector('.row-remove').addEventListener('click', () => {
     const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
     if (rows.length > 1) wrapper.remove();
+    updateVariantOfHint(); // removing a row doesn't fire input/change itself
   });
   wireIngredientRowDrag(wrapper);
   return wrapper;
@@ -2579,6 +2595,122 @@ function resolveVariantOf(rawName, excludeId) {
   return { target: matched, redirectedFrom: null };
 }
 
+/* ---------------------------------------------------------
+   Variant ingredient diff — worked out live from the two ingredient
+   lists, never stored, so it always stays correct when either cocktail
+   is edited. Ignores instructions, garnish, alternatives and the
+   optional flag; only name/amount/unit/category are compared.
+--------------------------------------------------------- */
+const DIFF_FRESH_WORDS_RE = /\b(freshly squeezed|fresh)\b/g;
+// Case-insensitive, with "fresh"/"freshly squeezed" stripped, so "Fresh
+// Lime Juice" matches "Lime Juice".
+function diffIngredientKey(name) {
+  return normalize(name).replace(DIFF_FRESH_WORDS_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+// True only when the two amounts are genuinely comparable and equal:
+// both volume units (compared via the app's oz<->ml conversion) or the
+// exact same non-volume unit. Different, non-comparable units (e.g. a
+// dash vs. a barspoon) are never "equal" — they fall through to the
+// "amount changed" case so the difference is still shown, just with
+// each side in its own unit.
+function diffAmountsEqual(a, b) {
+  const aVol = (UNITS[a.unit] || {}).volume;
+  const bVol = (UNITS[b.unit] || {}).volume;
+  if (aVol && bVol) return Math.abs(toMl(a.amount, a.unit) - toMl(b.amount, b.unit)) < 0.5;
+  if (!aVol && !bVol && a.unit === b.unit) return Math.abs(a.amount - b.amount) < 1e-9;
+  return false;
+}
+
+// "15 ml" / "2 dashes" — amount and unit only, no name. Volume amounts
+// display in the user's current oz/ml preference (ratio mode has no
+// meaning for a single added/removed ingredient, so it falls back to oz).
+function diffFormatAmount(ing) {
+  const isVol = (UNITS[ing.unit] || {}).volume;
+  if (isVol) {
+    const volUnit = state.unit === 'ml' ? 'ml' : 'oz';
+    const ml = toMl(ing.amount, ing.unit);
+    const amt = volUnit === 'ml' ? ml : fromMl(ml, 'oz');
+    const display = volUnit === 'oz' ? formatOz(amt) : formatMl(amt);
+    return `${display} ${volUnit}`;
+  }
+  const u = UNITS[ing.unit] || { label: ing.unit };
+  if (u.topUp) return 'top with';
+  if (u.freeform) return formatGeneric(ing.amount);
+  const label = ing.amount === 1 ? u.label : (u.pluralLabel || u.label + 's');
+  return `${formatGeneric(ing.amount)} ${label}`;
+}
+
+// Categorizes every ingredient into: changed (same ingredient, different
+// amount), swaps (a clean one-for-one removed+added pair in the same
+// shelf category, at the same amount), or plain added/removed.
+function computeIngredientChanges(original, variant) {
+  const origMap = new Map(original.ingredients.map(ing => [diffIngredientKey(ing.name), ing]));
+  const varMap = new Map(variant.ingredients.map(ing => [diffIngredientKey(ing.name), ing]));
+
+  const changed = [];
+  const removedOnly = [];
+  const addedOnly = [];
+
+  for (const [key, origIng] of origMap) {
+    if (varMap.has(key)) {
+      const varIng = varMap.get(key);
+      if (!diffAmountsEqual(origIng, varIng)) changed.push({ varIng, origIng });
+    } else {
+      removedOnly.push(origIng);
+    }
+  }
+  for (const [key, varIng] of varMap) {
+    if (!origMap.has(key)) addedOnly.push(varIng);
+  }
+
+  // Only a clean 1:1 match per category counts as a swap — anything
+  // messier (two removed, one added, etc.) is left as plain added/removed.
+  const removedByCategory = new Map();
+  for (const ing of removedOnly) {
+    if (!ing.category) continue;
+    if (!removedByCategory.has(ing.category)) removedByCategory.set(ing.category, []);
+    removedByCategory.get(ing.category).push(ing);
+  }
+  const addedByCategory = new Map();
+  for (const ing of addedOnly) {
+    if (!ing.category) continue;
+    if (!addedByCategory.has(ing.category)) addedByCategory.set(ing.category, []);
+    addedByCategory.get(ing.category).push(ing);
+  }
+
+  const swaps = [];
+  const swappedRemoved = new Set();
+  const swappedAdded = new Set();
+  for (const [category, removedList] of removedByCategory) {
+    const addedList = addedByCategory.get(category) || [];
+    if (removedList.length === 1 && addedList.length === 1 && diffAmountsEqual(removedList[0], addedList[0])) {
+      swaps.push({ removed: removedList[0], added: addedList[0] });
+      swappedRemoved.add(removedList[0]);
+      swappedAdded.add(addedList[0]);
+    }
+  }
+
+  return {
+    changed,
+    swaps,
+    removed: removedOnly.filter(ing => !swappedRemoved.has(ing)),
+    added: addedOnly.filter(ing => !swappedAdded.has(ing)),
+  };
+}
+
+// The "Ingredient changes:" line's parts, in a stable order (swaps,
+// amount changes, additions, removals). Empty when nothing differs.
+function formatIngredientChanges(original, variant) {
+  const { changed, swaps, removed, added } = computeIngredientChanges(original, variant);
+  const parts = [];
+  for (const s of swaps) parts.push(`${s.added.name} instead of ${s.removed.name}`);
+  for (const c of changed) parts.push(`${c.varIng.name} ${diffFormatAmount(c.varIng)} (was ${diffFormatAmount(c.origIng)})`);
+  for (const a of added) parts.push(`+ ${diffFormatAmount(a)} ${a.name}`);
+  for (const r of removed) parts.push(`− ${r.name}`);
+  return parts;
+}
+
 function updateVariantOfDatalist() {
   const datalist = document.getElementById('variant-of-datalist');
   datalist.innerHTML = state.cocktails
@@ -2591,11 +2723,13 @@ function updateVariantOfHint() {
   const input = document.getElementById('field-variant-of');
   const hint = document.getElementById('variant-of-hint');
   const noteField = document.getElementById('variant-note-field');
+  const preview = document.getElementById('variant-changes-preview');
   const raw = input.value.trim();
   if (!raw) {
     hint.hidden = true;
     hint.textContent = '';
     noteField.hidden = true;
+    preview.textContent = '';
     return;
   }
   const resolved = resolveVariantOf(raw, state.editingId);
@@ -2603,6 +2737,7 @@ function updateVariantOfHint() {
     hint.hidden = true;
     hint.textContent = '';
     noteField.hidden = true;
+    preview.textContent = '';
     return;
   }
   noteField.hidden = false;
@@ -2613,6 +2748,15 @@ function updateVariantOfHint() {
     hint.hidden = true;
     hint.textContent = '';
   }
+
+  // Live preview of the automatic "Ingredient changes" line, from the
+  // form's current draft ingredients vs. the chosen original's — so it's
+  // obvious what the note field doesn't need to repeat.
+  const { ingredients } = collectIngredientsFromForm();
+  const changes = formatIngredientChanges(resolved.target, { ingredients });
+  preview.textContent = changes.length > 0
+    ? `Ingredient changes: ${changes.join(' · ')}`
+    : 'Same ingredients, different method.';
 }
 
 function resetVariantFields() {
@@ -2623,6 +2767,7 @@ function resetVariantFields() {
   document.getElementById('field-variant-note').value = '';
   document.getElementById('variant-of-hint').hidden = true;
   document.getElementById('variant-of-hint').textContent = '';
+  document.getElementById('variant-changes-preview').textContent = '';
 }
 
 function setFormMode(mode, cocktail) {
@@ -2674,18 +2819,15 @@ function startEdit(cocktail) {
   const hasVariants = cocktailHasVariants(cocktail.id);
   document.getElementById('variant-locked-message').hidden = !hasVariants;
   document.getElementById('variant-of-field').hidden = hasVariants;
-  document.getElementById('variant-of-hint').hidden = true;
-  document.getElementById('variant-of-hint').textContent = '';
   if (hasVariants) {
     document.getElementById('field-variant-of').value = '';
-    document.getElementById('variant-note-field').hidden = true;
     document.getElementById('field-variant-note').value = '';
   } else {
     const original = cocktail.variantOf ? state.cocktails.find(c => c.id === cocktail.variantOf) : null;
     document.getElementById('field-variant-of').value = original ? original.name : '';
     document.getElementById('field-variant-note').value = cocktail.variantNote || '';
-    document.getElementById('variant-note-field').hidden = !original;
   }
+  updateVariantOfHint();
 
   setFormMode('edit', cocktail);
   document.getElementById('form-status').textContent = '';
@@ -2740,6 +2882,41 @@ async function deleteCocktail(id) {
   renderShelf();
 }
 
+// Reads the current ingredient rows straight out of the form — shared by
+// the submit handler and the live variant-of ingredient-changes preview,
+// so both always see exactly the same draft ingredients.
+function collectIngredientsFromForm() {
+  const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
+  const ingredients = [];
+  let missingCategory = false;
+  rows.forEach(row => {
+    const amountRaw = row.querySelector('.ing-amount').value;
+    const unit = row.querySelector('.ing-unit').value;
+    const ingName = row.querySelector('.ing-name').value.trim();
+    const isBase = row.querySelector('.ing-isbase').checked;
+    const isOptional = row.querySelector('.ing-optional').checked;
+    const category = row.querySelector('.ing-category').value.trim();
+    if (!ingName || amountRaw === '') return;
+    if (isBase && !category) missingCategory = true;
+    const ingredient = { name: ingName, amount: parseFloat(amountRaw), unit, isBase };
+    if (isOptional) ingredient.optional = true;
+    if (isBase) {
+      ingredient.category = category;
+      const alternatives = [];
+      row.querySelectorAll('.ingredient-alt-row').forEach(altRow => {
+        const altName = altRow.querySelector('.ing-alt-name').value.trim();
+        const altCategory = altRow.querySelector('.ing-alt-category').value.trim();
+        if (!altName) return; // an empty alternative row is just unused, not an error
+        if (!altCategory) missingCategory = true;
+        alternatives.push({ name: altName, category: altCategory });
+      });
+      if (alternatives.length > 0) ingredient.alternatives = alternatives;
+    }
+    ingredients.push(ingredient);
+  });
+  return { ingredients, missingCategory };
+}
+
 function wireAddForm() {
   document.getElementById('add-ingredient-btn').addEventListener('click', () => {
     document.getElementById('ingredient-rows').appendChild(createIngredientRow());
@@ -2747,6 +2924,13 @@ function wireAddForm() {
 
   document.getElementById('cancel-edit-btn').addEventListener('click', cancelEdit);
   document.getElementById('field-variant-of').addEventListener('input', updateVariantOfHint);
+  // Delegated, so it also covers ingredient rows added/removed later —
+  // keeps the live ingredient-changes preview current as the draft
+  // ingredients change, not just when "Variant of" itself changes.
+  // Both events: 'input' for text/number fields, 'change' for the unit
+  // <select> and the isBase/optional checkboxes.
+  document.getElementById('ingredient-rows').addEventListener('input', updateVariantOfHint);
+  document.getElementById('ingredient-rows').addEventListener('change', updateVariantOfHint);
 
   document.getElementById('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2758,34 +2942,7 @@ function wireAddForm() {
     const garnish = document.getElementById('field-garnish').value.trim();
     const notes = document.getElementById('field-notes').value.trim();
 
-    const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
-    const ingredients = [];
-    let missingCategory = false;
-    rows.forEach(row => {
-      const amountRaw = row.querySelector('.ing-amount').value;
-      const unit = row.querySelector('.ing-unit').value;
-      const ingName = row.querySelector('.ing-name').value.trim();
-      const isBase = row.querySelector('.ing-isbase').checked;
-      const isOptional = row.querySelector('.ing-optional').checked;
-      const category = row.querySelector('.ing-category').value.trim();
-      if (!ingName || amountRaw === '') return;
-      if (isBase && !category) missingCategory = true;
-      const ingredient = { name: ingName, amount: parseFloat(amountRaw), unit, isBase };
-      if (isOptional) ingredient.optional = true;
-      if (isBase) {
-        ingredient.category = category;
-        const alternatives = [];
-        row.querySelectorAll('.ingredient-alt-row').forEach(altRow => {
-          const altName = altRow.querySelector('.ing-alt-name').value.trim();
-          const altCategory = altRow.querySelector('.ing-alt-category').value.trim();
-          if (!altName) return; // an empty alternative row is just unused, not an error
-          if (!altCategory) missingCategory = true;
-          alternatives.push({ name: altName, category: altCategory });
-        });
-        if (alternatives.length > 0) ingredient.alternatives = alternatives;
-      }
-      ingredients.push(ingredient);
-    });
+    const { ingredients, missingCategory } = collectIngredientsFromForm();
 
     if (!name || ingredients.length === 0 || !instructions) {
       statusEl.style.color = '#8B3A2B';

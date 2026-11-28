@@ -608,6 +608,13 @@ main { padding: 0; }
 }
 .card-variant-link:hover { color: var(--ink); }
 
+.card-variant-changes {
+  font-size: 0.8rem;
+  color: #5b4d2e;
+  margin: 0 0 6px;
+}
+.card-variant-changes-detail { font-weight: 600; }
+
 .card-variant-note {
   font-size: 0.82rem;
   color: #5b4d2e;
