@@ -17,7 +17,7 @@
     <nav class="main-nav" role="tablist">
       <button class="nav-btn is-active" data-view="browse" role="tab" aria-selected="true">Browse</button>
       <button class="nav-btn" data-view="shelf" role="tab" aria-selected="false">My Shelf</button>
-      <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles<span class="nav-badge" id="next-bottles-badge" hidden></span></button>
+      <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles</button>
       <button class="nav-btn" data-view="add" role="tab" aria-selected="false">Add Cocktail</button>
     </nav>
     <div class="header-actions">
@@ -64,6 +64,9 @@
       <div class="view-content">
         <details class="shelf-manager" id="shelf-manager" open>
           <summary>Manage what's on your shelf</summary>
+          <p class="next-bottles-line" id="next-bottles-line" hidden>
+            <a href="#" class="next-bottles-link" id="next-bottles-link"></a>
+          </p>
           <p class="field-hint">Toggle on the spirits, liqueurs and vermouths you currently have. Mixers, juices and garnishes aren't tracked here.</p>
           <div class="shelf-groups" id="shelf-groups"></div>
         </details>
@@ -85,9 +88,6 @@
         </div>
         <div class="result-summary">
           <p class="result-count" id="count-shelf" aria-live="polite"></p>
-          <p class="next-bottles-line" id="next-bottles-line" hidden>
-            <a href="#" class="next-bottles-link" id="next-bottles-link"></a>
-          </p>
         </div>
         <div class="card-grid" id="shelf-grid"></div>
         <p class="empty-state" id="shelf-empty" hidden>Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.</p>

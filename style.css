@@ -189,24 +189,6 @@ main { padding: 0; }
   background: var(--dot-color, var(--gold));
 }
 
-/* A count badge trailing a rail row — plain number on Browse, a
-   makeable/total ratio on My Shelf (the makeable half in a brighter
-   green than --emerald itself, which is too dark to read reliably as
-   small text against this rail's near-black background). */
-.rail-count {
-  margin-left: auto;
-  padding-left: 8px;
-  font-size: 0.78rem;
-  color: var(--paper-dim);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.rail-count-makeable {
-  color: #3F9C72;
-  font-weight: 700;
-}
-
 .category-btn.is-active {
   background: var(--ink-soft);
   color: var(--gold-bright);
@@ -1259,27 +1241,6 @@ body.modal-open { overflow: hidden; }
   font-weight: 700;
   font-size: 0.88rem;
 }
-
-/* ---------------------------------------------------------
-   Nav badge — count pill on the Next Bottles tab
---------------------------------------------------------- */
-.nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 6px;
-  border-radius: 999px;
-  background: var(--burgundy);
-  color: var(--paper);
-  font-size: 0.68rem;
-  font-weight: 700;
-  vertical-align: middle;
-}
-.nav-badge[hidden] { display: none; }
-.nav-btn.is-active .nav-badge { background: var(--ink); color: var(--gold-bright); }
 
 /* ---------------------------------------------------------
    Next Bottles view

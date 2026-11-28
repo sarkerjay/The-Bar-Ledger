@@ -920,38 +920,25 @@ function buildIngredientLines(cocktail, unitMode) {
 /* ---------------------------------------------------------
    Rendering: category rails
 --------------------------------------------------------- */
-// A per-category count badge beside each rail row — 'browse' just shows
-// how many cocktails match that category; 'shelf' shows "makeable/total"
-// with the makeable half in emerald, so you can see at a glance which
-// categories are worth exploring without leaving the rail. Omitted
-// entirely when countsMode is falsy (not currently used anywhere, kept
-// in case a future caller wants the plain rail with no numbers).
-function railCountHtml(key, countsMode) {
-  if (!countsMode) return '';
-  const pop = state.cocktails.filter(c => cocktailMatchesCategory(c, key));
-  if (countsMode === 'shelf') {
-    const makeable = pop.filter(isMakeable).length;
-    return `<span class="rail-count"><span class="rail-count-makeable">${makeable}</span>/${pop.length}</span>`;
-  }
-  return `<span class="rail-count">${pop.length}</span>`;
-}
-
 // hiddenKeys (optional) lets a caller suppress specific category rows —
 // used by the shelf rail to hide categories with no currently-makeable
 // cocktail, while the browse rail (which passes nothing) always shows
 // every category regardless of how many cocktails currently match it.
-function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, countsMode) {
+// The rail shows just the icon and the category name — the result count
+// next to the search bar (browseCountText/shelfCountText) is the only
+// count on either page now.
+function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
   const hidden = hiddenKeys || new Set();
   containerEl.innerHTML = '';
   const favBtn = document.createElement('button');
   favBtn.className = 'category-btn category-btn-favorites' + (activeKey === FAVORITES_KEY ? ' is-active' : '');
-  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites${railCountHtml(FAVORITES_KEY, countsMode)}`;
+  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites`;
   favBtn.addEventListener('click', () => onSelect(FAVORITES_KEY));
   containerEl.appendChild(favBtn);
 
   const allBtn = document.createElement('button');
   allBtn.className = 'category-btn' + (activeKey === 'all' ? ' is-active' : '');
-  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails${railCountHtml('all', countsMode)}`;
+  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails`;
   allBtn.addEventListener('click', () => onSelect('all'));
   containerEl.appendChild(allBtn);
 
@@ -961,7 +948,7 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, counts
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'category-btn' + (activeKey === cat.key ? ' is-active' : '');
-    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}${railCountHtml(cat.key, countsMode)}`;
+    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}`;
     btn.addEventListener('click', () => onSelect(cat.key));
     containerEl.appendChild(btn);
   }
@@ -1432,7 +1419,7 @@ function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
     state.browseCategory = key;
     renderBrowse();
-  }, null, 'browse');
+  });
   syncUnitToggle('unit-toggle-browse');
   syncMadeFilterToggle('made-filter-browse', state.browseMadeFilter);
   document.getElementById('count-browse').textContent = browseCountText();
@@ -1807,18 +1794,14 @@ function renderShelfManager() {
 function updateNextBottlesIndicators() {
   const wrap = document.getElementById('next-bottles-line');
   const link = document.getElementById('next-bottles-link');
-  const badge = document.getElementById('next-bottles-badge');
   const n = state.cocktails.filter(c => oneBottleAwaySlot(c) !== null).length;
   if (n === 0) {
     wrap.hidden = true;
-    badge.hidden = true;
     return;
   }
   const verb = n === 1 ? 'cocktail is' : 'cocktails are';
   link.textContent = `${n} more ${verb} one bottle away →`;
   wrap.hidden = false;
-  badge.textContent = String(n);
-  badge.hidden = false;
 }
 
 function renderShelf() {
@@ -1833,7 +1816,7 @@ function renderShelf() {
   renderCategoryRail(document.getElementById('shelf-categories'), state.shelfCategory, (key) => {
     state.shelfCategory = key;
     renderShelf();
-  }, hiddenCategories, 'shelf');
+  }, hiddenCategories);
   syncUnitToggle('unit-toggle-shelf');
   syncMadeFilterToggle('made-filter-shelf', state.shelfMadeFilter);
   document.getElementById('count-shelf').textContent = shelfCountText();
