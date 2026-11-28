@@ -17,7 +17,7 @@
     <nav class="main-nav" role="tablist">
       <button class="nav-btn is-active" data-view="browse" role="tab" aria-selected="true">Browse</button>
       <button class="nav-btn" data-view="shelf" role="tab" aria-selected="false">My Shelf</button>
-      <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles<span class="nav-badge" id="next-bottles-badge" hidden></span></button>
+      <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles</button>
       <button class="nav-btn" data-view="add" role="tab" aria-selected="false">Add Cocktail</button>
     </nav>
     <div class="header-actions">
@@ -64,6 +64,9 @@
       <div class="view-content">
         <details class="shelf-manager" id="shelf-manager" open>
           <summary>Manage what's on your shelf</summary>
+          <p class="next-bottles-line" id="next-bottles-line" hidden>
+            <a href="#" class="next-bottles-link" id="next-bottles-link"></a>
+          </p>
           <p class="field-hint">Toggle on the spirits, liqueurs and vermouths you currently have. Mixers, juices and garnishes aren't tracked here.</p>
           <div class="shelf-groups" id="shelf-groups"></div>
         </details>
@@ -85,9 +88,6 @@
         </div>
         <div class="result-summary">
           <p class="result-count" id="count-shelf" aria-live="polite"></p>
-          <p class="next-bottles-line" id="next-bottles-line" hidden>
-            <a href="#" class="next-bottles-link" id="next-bottles-link"></a>
-          </p>
         </div>
         <div class="card-grid" id="shelf-grid"></div>
         <p class="empty-state" id="shelf-empty" hidden>Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.</p>
@@ -104,6 +104,7 @@
         <div id="next-bottles-sections">
           <section class="next-section">
             <h3>One bottle away</h3>
+            <p class="next-section-intro">Buy one of these and you can make these cocktails straight away.</p>
             <p class="empty-state" id="one-away-empty" hidden>Nothing is one bottle away right now. Check Most used below for your next buy.</p>
             <div id="one-away-rows"></div>
             <div class="unlocks-one-block" id="unlocks-one-block" hidden>
@@ -112,10 +113,15 @@
             </div>
           </section>
 
-          <button type="button" class="best-pair-line" id="best-pair-line" hidden></button>
+          <section class="next-section" id="best-pair-section" hidden>
+            <h3>Best two bottles</h3>
+            <p class="next-section-intro">The pair that unlocks the most cocktails together.</p>
+            <div id="best-pair-row-container"></div>
+          </section>
 
           <section class="next-section" id="most-used-section" hidden>
             <h3>Most used bottles you don't have</h3>
+            <p class="next-section-intro">Bottles you don't have that appear in the most recipes.</p>
             <div id="most-used-rows"></div>
             <button type="button" class="ghost-btn" id="most-used-show-all" hidden>Show all</button>
           </section>
@@ -174,6 +180,7 @@
         <label class="field" id="variant-note-field" hidden>
           <span>What's different <em>(optional)</em></span>
           <input type="text" id="field-variant-note" placeholder="e.g. Mezcal instead of gin" />
+          <p class="field-hint" id="variant-changes-preview"></p>
         </label>
 
         <datalist id="category-datalist"></datalist>
@@ -189,10 +196,6 @@
     </section>
   </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
-    <span class="toast-message" id="toast-message"></span>
-    <button type="button" class="toast-undo-btn" id="toast-undo-btn">Undo</button>
-  </div>
 
   <div class="modal-overlay" id="cocktail-modal-overlay" hidden>
     <div class="modal-dialog" id="cocktail-modal-dialog" role="dialog" aria-modal="true" aria-label="Cocktail detail">

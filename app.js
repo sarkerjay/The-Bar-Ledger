@@ -920,38 +920,25 @@ function buildIngredientLines(cocktail, unitMode) {
 /* ---------------------------------------------------------
    Rendering: category rails
 --------------------------------------------------------- */
-// A per-category count badge beside each rail row — 'browse' just shows
-// how many cocktails match that category; 'shelf' shows "makeable/total"
-// with the makeable half in emerald, so you can see at a glance which
-// categories are worth exploring without leaving the rail. Omitted
-// entirely when countsMode is falsy (not currently used anywhere, kept
-// in case a future caller wants the plain rail with no numbers).
-function railCountHtml(key, countsMode) {
-  if (!countsMode) return '';
-  const pop = state.cocktails.filter(c => cocktailMatchesCategory(c, key));
-  if (countsMode === 'shelf') {
-    const makeable = pop.filter(isMakeable).length;
-    return `<span class="rail-count"><span class="rail-count-makeable">${makeable}</span>/${pop.length}</span>`;
-  }
-  return `<span class="rail-count">${pop.length}</span>`;
-}
-
 // hiddenKeys (optional) lets a caller suppress specific category rows —
 // used by the shelf rail to hide categories with no currently-makeable
 // cocktail, while the browse rail (which passes nothing) always shows
 // every category regardless of how many cocktails currently match it.
-function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, countsMode) {
+// The rail shows just the icon and the category name — the result count
+// next to the search bar (browseCountText/shelfCountText) is the only
+// count on either page now.
+function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
   const hidden = hiddenKeys || new Set();
   containerEl.innerHTML = '';
   const favBtn = document.createElement('button');
   favBtn.className = 'category-btn category-btn-favorites' + (activeKey === FAVORITES_KEY ? ' is-active' : '');
-  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites${railCountHtml(FAVORITES_KEY, countsMode)}`;
+  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites`;
   favBtn.addEventListener('click', () => onSelect(FAVORITES_KEY));
   containerEl.appendChild(favBtn);
 
   const allBtn = document.createElement('button');
   allBtn.className = 'category-btn' + (activeKey === 'all' ? ' is-active' : '');
-  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails${railCountHtml('all', countsMode)}`;
+  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails`;
   allBtn.addEventListener('click', () => onSelect('all'));
   containerEl.appendChild(allBtn);
 
@@ -961,7 +948,7 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, counts
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'category-btn' + (activeKey === cat.key ? ' is-active' : '');
-    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}${railCountHtml(cat.key, countsMode)}`;
+    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}`;
     btn.addEventListener('click', () => onSelect(cat.key));
     containerEl.appendChild(btn);
   }
@@ -971,7 +958,10 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, counts
    Rendering: cocktail card
 --------------------------------------------------------- */
 function renderCard(cocktail, unitMode, opts) {
-  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey } = opts;
+  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys } = opts;
+  // Either a single key (one-away rows) or several (the best-pair row,
+  // where a card might still need one or both of the pair's bottles).
+  const highlightKeys = missingHighlightKeys || (missingHighlightKey ? [missingHighlightKey] : []);
   const card = document.createElement('article');
   card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable');
   const tabLabel = primaryTabLabel(cocktail);
@@ -1054,6 +1044,21 @@ function renderCard(cocktail, unitMode, opts) {
       });
       variantLine.appendChild(link);
       card.appendChild(variantLine);
+
+      const changes = formatIngredientChanges(original, cocktail);
+      const changesLine = document.createElement('p');
+      changesLine.className = 'card-variant-changes';
+      if (changes.length > 0) {
+        changesLine.appendChild(document.createTextNode('Ingredient changes: '));
+        const detail = document.createElement('span');
+        detail.className = 'card-variant-changes-detail';
+        detail.textContent = changes.join(' · ');
+        changesLine.appendChild(detail);
+      } else {
+        changesLine.textContent = 'Same ingredients, different method.';
+      }
+      card.appendChild(changesLine);
+
       if (cocktail.variantNote) {
         const noteEl = document.createElement('p');
         noteEl.className = 'card-variant-note';
@@ -1090,7 +1095,7 @@ function renderCard(cocktail, unitMode, opts) {
   for (const line of buildIngredientLines(cocktail, unitMode)) {
     const li = document.createElement('li');
     if (line.isRatio) li.className = 'ratio-line';
-    if (missingHighlightKey && line.keys && line.keys.includes(missingHighlightKey)) {
+    if (line.keys && highlightKeys.some(k => line.keys.includes(k))) {
       li.className = (li.className ? li.className + ' ' : '') + 'ingredient-missing';
     }
     li.appendChild(document.createTextNode(line.text));
@@ -1285,62 +1290,119 @@ function wireModal() {
 --------------------------------------------------------- */
 let activeBottleModal = false;
 
-function cocktailsUsingBottle(key) {
-  return state.cocktails
-    .filter(c => getBaseIngredients(c).some(slot => ingredientNames(slot).some(n => normalize(n) === key)))
-    .sort(compareCocktails);
+// Natural "A, B and C" phrasing for a short list of names.
+function joinWithAnd(names) {
+  if (names.length === 0) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
 
-function renderBottleModalContent(title, cocktails) {
-  const slot = document.getElementById('bottle-modal-slot');
-  slot.innerHTML = '';
+// A cocktail name as it appears throughout Next Bottles and its overlays,
+// clickable straight to that cocktail's normal zoom view. Closes the
+// bottle overlay first if one's open, so there's never a modal stacked
+// behind another.
+function makeCocktailNameLink(cocktail) {
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'cocktail-name-link';
+  link.textContent = cocktail.name;
+  link.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeBottleModal();
+    openCocktailModal(cocktail, { showAvailability: false });
+  });
+  return link;
+}
+
+// Only ever considers this bottle as a slot's *main* ingredient — never
+// as an alternative. Alternatives never "unlock" anything on their own;
+// a cocktail that's already makeable thanks to an owned alternative shows
+// up under the slot's actual main ingredient's own overlay instead, in
+// "Making with a substitute".
+function categorizeBottleOverlay(key) {
+  const unlockedAlone = [];
+  const needsOthers = [];
+  const withSubstitute = [];
+  for (const c of state.cocktails) {
+    const slot = shelfSlots(c).find(s => normalize(s.name) === key);
+    if (!slot) continue;
+    if (isSlotCovered(slot)) {
+      // Covered either because the user now owns this exact bottle (not
+      // interesting here — they already have it) or via an alternative.
+      if (!state.shelf[key] && isMakeable(c)) {
+        const owned = (slot.alternatives || []).find(alt => state.shelf[normalize(alt.name)]);
+        withSubstitute.push({ cocktail: c, substituteName: owned ? owned.name : '' });
+      }
+      continue;
+    }
+    const others = missingBaseIngredients(c).filter(s => normalize(s.name) !== key).map(s => s.name);
+    if (others.length === 0) unlockedAlone.push({ cocktail: c });
+    else needsOthers.push({ cocktail: c, others });
+  }
+  const bySort = (a, b) => a.cocktail.name.localeCompare(b.cocktail.name);
+  unlockedAlone.sort(bySort);
+  needsOthers.sort(bySort);
+  withSubstitute.sort(bySort);
+  return { unlockedAlone, needsOthers, withSubstitute };
+}
+
+function renderBottleOverlayGroup(container, heading, items, buildDetail) {
+  if (items.length === 0) return;
+  const section = document.createElement('div');
+  section.className = 'bottle-modal-group';
+  const h = document.createElement('h3');
+  h.className = 'bottle-modal-group-heading';
+  h.textContent = heading;
+  section.appendChild(h);
+  const list = document.createElement('div');
+  list.className = 'bottle-modal-group-list';
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'bottle-modal-group-row';
+    row.appendChild(makeCocktailNameLink(item.cocktail));
+    const detailText = buildDetail ? buildDetail(item) : '';
+    if (detailText) {
+      const span = document.createElement('span');
+      span.className = 'bottle-modal-group-detail';
+      span.textContent = detailText;
+      row.appendChild(span);
+    }
+    list.appendChild(row);
+  }
+  section.appendChild(list);
+  container.appendChild(section);
+}
+
+function renderBottleOverlayContent(key, label) {
+  const slotEl = document.getElementById('bottle-modal-slot');
+  slotEl.innerHTML = '';
   const heading = document.createElement('h2');
   heading.className = 'bottle-modal-heading';
-  heading.textContent = title;
-  slot.appendChild(heading);
+  heading.textContent = label;
+  slotEl.appendChild(heading);
 
-  if (cocktails.length === 0) {
+  const { unlockedAlone, needsOthers, withSubstitute } = categorizeBottleOverlay(key);
+  if (unlockedAlone.length === 0 && needsOthers.length === 0 && withSubstitute.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'bottle-modal-empty';
-    empty.textContent = "No cocktails use this bottle yet.";
-    slot.appendChild(empty);
+    empty.textContent = 'No cocktails use this bottle yet.';
+    slotEl.appendChild(empty);
     return;
   }
 
-  const list = document.createElement('div');
-  list.className = 'bottle-modal-list';
-  for (const c of cocktails) {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'bottle-modal-row';
-    const name = document.createElement('span');
-    name.className = 'bottle-modal-cocktail-name';
-    name.textContent = c.name;
-    row.appendChild(name);
-    const makeable = isMakeable(c);
-    const status = document.createElement('span');
-    status.className = 'bottle-modal-status ' + (makeable ? 'is-makeable' : 'is-missing');
-    status.textContent = makeable ? 'Makeable' : 'Missing';
-    row.appendChild(status);
-    row.addEventListener('click', () => {
-      closeBottleModal();
-      openCocktailModal(c, { showAvailability: false });
-    });
-    list.appendChild(row);
-  }
-  slot.appendChild(list);
-}
-
-function openBottleListModal(title, cocktails) {
-  activeBottleModal = true;
-  document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
-  renderBottleModalContent(title, cocktails);
-  document.getElementById('bottle-modal-overlay').hidden = false;
-  document.body.classList.add('modal-open');
+  renderBottleOverlayGroup(slotEl, 'Unlocked by this bottle alone', unlockedAlone, null);
+  renderBottleOverlayGroup(slotEl, 'Also needs other bottles', needsOthers, (item) => `also needs ${joinWithAnd(item.others)}`);
+  renderBottleOverlayGroup(slotEl, 'Making with a substitute', withSubstitute, (item) => item.substituteName ? `using ${item.substituteName}` : '');
 }
 
 function openBottleModal(key, label) {
-  openBottleListModal(label, cocktailsUsingBottle(key));
+  activeBottleModal = true;
+  document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
+  renderBottleOverlayContent(key, label);
+  document.getElementById('bottle-modal-overlay').hidden = false;
+  document.body.classList.add('modal-open');
 }
 
 // Same overlay chrome, but with full cards instead of name/status rows —
@@ -1432,7 +1494,7 @@ function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
     state.browseCategory = key;
     renderBrowse();
-  }, null, 'browse');
+  });
   syncUnitToggle('unit-toggle-browse');
   syncMadeFilterToggle('made-filter-browse', state.browseMadeFilter);
   document.getElementById('count-browse').textContent = browseCountText();
@@ -1807,18 +1869,14 @@ function renderShelfManager() {
 function updateNextBottlesIndicators() {
   const wrap = document.getElementById('next-bottles-line');
   const link = document.getElementById('next-bottles-link');
-  const badge = document.getElementById('next-bottles-badge');
   const n = state.cocktails.filter(c => oneBottleAwaySlot(c) !== null).length;
   if (n === 0) {
     wrap.hidden = true;
-    badge.hidden = true;
     return;
   }
   const verb = n === 1 ? 'cocktail is' : 'cocktails are';
   link.textContent = `${n} more ${verb} one bottle away →`;
   wrap.hidden = false;
-  badge.textContent = String(n);
-  badge.hidden = false;
 }
 
 function renderShelf() {
@@ -1833,7 +1891,7 @@ function renderShelf() {
   renderCategoryRail(document.getElementById('shelf-categories'), state.shelfCategory, (key) => {
     state.shelfCategory = key;
     renderShelf();
-  }, hiddenCategories, 'shelf');
+  }, hiddenCategories);
   syncUnitToggle('unit-toggle-shelf');
   syncMadeFilterToggle('made-filter-shelf', state.shelfMadeFilter);
   document.getElementById('count-shelf').textContent = shelfCountText();
@@ -1868,81 +1926,56 @@ function renderShelf() {
 /* ---------------------------------------------------------
    Rendering: Next Bottles view
 --------------------------------------------------------- */
-// A single toast at a time: showing a new one replaces whatever is
-// showing. The Undo button's click handler is wired once in wireNav()
-// and just calls whatever's currently in toastUndoHandler.
-let toastTimer = null;
-let toastUndoHandler = null;
-function showToast(message, onUndo) {
-  const toast = document.getElementById('toast');
-  const msgEl = document.getElementById('toast-message');
-  if (toastTimer) clearTimeout(toastTimer);
-  toastUndoHandler = onUndo;
-  msgEl.textContent = message;
-  toast.hidden = false;
-  toastTimer = setTimeout(hideToast, 6000);
-}
-function hideToast() {
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = null;
-  toastUndoHandler = null;
-  document.getElementById('toast').hidden = true;
+// Next Bottles freezes its own rows/counts for the duration of a single
+// viewing — ticking/unticking a bottle from here never reshuffles or
+// recalculates the page; only the button(s) for that exact bottle update,
+// wherever they appear. The page recomputes fresh only when re-entered
+// (see renderNextBottles/switchView).
+function setGotItButtonVisual(btn, isAdded) {
+  btn.classList.toggle('is-added', isAdded);
+  btn.textContent = isAdded ? 'Added · Undo?' : 'Got it';
+  btn.setAttribute('aria-pressed', String(isAdded));
 }
 
-// Ticks a bottle's main ingredient on the shelf (optimistic update, same
-// pattern as the shelf-manager's own toggle), refreshes every view that
-// could show its effect, and offers an undo toast.
-async function markBottleGot(name) {
-  const key = normalize(name);
-  const wasStocked = !!state.shelf[key];
-  state.shelf[key] = true;
+// Ticks/unticks a bottle's main ingredient on the shelf in place (same
+// optimistic-save pattern as the shelf-manager's own toggle), updates
+// every "Got it"/"Added · Undo?" button for this exact bottle wherever it
+// appears on the page, and refreshes Browse/My Shelf/the shelf manager —
+// but deliberately never Next Bottles' own rows (see above).
+async function toggleBottleGotInPlace(bottleName) {
+  const key = normalize(bottleName);
+  const newVal = !state.shelf[key];
+  state.shelf[key] = newVal;
+  document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+    .forEach(btn => setGotItButtonVisual(btn, newVal));
   renderBrowse();
   renderShelfManager();
   renderShelf();
-  renderNextBottles();
   try {
-    await upsertShelfRemote(key, true);
-    showToast(`${name} added to your shelf`, () => undoBottleGot(name, wasStocked));
+    await upsertShelfRemote(key, newVal);
   } catch (err) {
     console.error('Failed to save shelf toggle:', err);
-    state.shelf[key] = wasStocked;
+    state.shelf[key] = !newVal;
+    document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+      .forEach(btn => setGotItButtonVisual(btn, !newVal));
     renderBrowse();
     renderShelfManager();
     renderShelf();
-    renderNextBottles();
     alert("Couldn't save that — check your connection and try again.");
   }
 }
 
-async function undoBottleGot(name, previousValue) {
-  const key = normalize(name);
-  state.shelf[key] = previousValue;
-  renderBrowse();
-  renderShelfManager();
-  renderShelf();
-  renderNextBottles();
-  try {
-    await upsertShelfRemote(key, previousValue);
-  } catch (err) {
-    console.error('Failed to save undo:', err);
-    state.shelf[key] = !previousValue;
-    renderBrowse();
-    renderShelfManager();
-    renderShelf();
-    renderNextBottles();
-    alert("Couldn't undo that — check your connection and try again.");
-  }
-}
-
 function makeGotItButton(bottleName) {
+  const key = normalize(bottleName);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'ghost-btn got-it-btn';
-  btn.textContent = 'Got it';
+  btn.dataset.bottleKey = key;
+  setGotItButtonVisual(btn, !!state.shelf[key]);
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    markBottleGot(bottleName);
+    toggleBottleGotInPlace(bottleName);
   });
   return btn;
 }
@@ -1964,7 +1997,10 @@ function renderOneAwayRow(group) {
 
   const names = document.createElement('span');
   names.className = 'one-away-names';
-  names.textContent = group.cocktails.map(c => c.name).join(', ');
+  group.cocktails.forEach((c, i) => {
+    if (i > 0) names.appendChild(document.createTextNode(' · '));
+    names.appendChild(makeCocktailNameLink(c));
+  });
   summary.appendChild(names);
 
   details.appendChild(summary);
@@ -1992,17 +2028,15 @@ function renderUnlocksOneItem(group) {
   text.className = 'unlocks-one-text';
   text.appendChild(makeBottleNameButton(group.label, group.key));
   text.appendChild(document.createTextNode(' → '));
-  const cocktailSpan = document.createElement('span');
-  cocktailSpan.className = 'unlocks-one-cocktail';
-  cocktailSpan.textContent = group.cocktails[0].name;
-  text.appendChild(cocktailSpan);
+  const cocktailLink = makeCocktailNameLink(group.cocktails[0]);
+  cocktailLink.classList.add('unlocks-one-cocktail');
+  text.appendChild(cocktailLink);
   item.appendChild(text);
   item.appendChild(makeGotItButton(group.name));
   return item;
 }
 
-function renderOneBottleAway() {
-  const groups = collectOneBottleAway();
+function renderOneBottleAwayFromSnapshot(groups) {
   const emptyEl = document.getElementById('one-away-empty');
   const rowsEl = document.getElementById('one-away-rows');
   const unlocksBlock = document.getElementById('unlocks-one-block');
@@ -2074,23 +2108,66 @@ function bestPairBottles(candidates) {
   return best;
 }
 
-function renderBestPair() {
-  const el = document.getElementById('best-pair-line');
-  const candidates = collectCandidateBottles();
-  const single = bestSingleBottle(candidates);
-  const pair = candidates.length >= 2 ? bestPairBottles(candidates) : null;
+// Styled and structured exactly like a one-away row (expandable, same
+// summary layout), but for the pair of bottles that together unlock more
+// than any single bottle would alone. No "Got it" button of its own —
+// each bottle name opens its own overlay, same as everywhere else, and
+// is ticked from there or from its own one-away/most-used row.
+function renderBestPairRow(pair) {
+  const row = document.createElement('div');
+  row.className = 'one-away-row best-pair-row';
 
-  if (!pair || !single || pair.count <= single.count) {
-    el.hidden = true;
-    el.textContent = '';
-    el.onclick = null;
+  const details = document.createElement('details');
+  details.className = 'one-away-details';
+  const summary = document.createElement('summary');
+
+  const label = document.createElement('span');
+  label.className = 'best-pair-label';
+  label.textContent = 'Best two bottles to buy next';
+  summary.appendChild(label);
+
+  pair.names.forEach((name, i) => {
+    if (i > 0) {
+      const plus = document.createElement('span');
+      plus.className = 'best-pair-plus';
+      plus.textContent = '+';
+      summary.appendChild(plus);
+    }
+    summary.appendChild(makeBottleNameButton(name, normalize(name)));
+  });
+
+  const badge = document.createElement('span');
+  badge.className = 'unlocks-badge';
+  badge.textContent = `unlocks ${pair.cocktails.length}`;
+  summary.appendChild(badge);
+
+  details.appendChild(summary);
+
+  const body = document.createElement('div');
+  body.className = 'one-away-body card-grid';
+  for (const c of pair.cocktails) {
+    const stillMissing = missingBaseIngredients(c).filter(s => pair.keys.includes(normalize(s.name)));
+    body.appendChild(renderCard(c, state.unit, {
+      showAvailability: false,
+      missingHighlightKeys: stillMissing.map(s => normalize(s.name)),
+      missingBottleLabel: joinWithAnd(stillMissing.map(s => s.name)),
+    }));
+  }
+  details.appendChild(body);
+  row.appendChild(details);
+  return row;
+}
+
+function renderBestPairFromSnapshot(pair) {
+  const section = document.getElementById('best-pair-section');
+  const container = document.getElementById('best-pair-row-container');
+  container.innerHTML = '';
+  if (!pair) {
+    section.hidden = true;
     return;
   }
-  el.textContent = `Best two bottles to buy next: ${pair.label} → ${pair.count} cocktails`;
-  el.hidden = false;
-  el.onclick = () => {
-    openBottleListModal(`Unlocked by ${pair.label}`, cocktailsNewlyMakeableIfTicked(pair.keys));
-  };
+  section.hidden = false;
+  container.appendChild(renderBestPairRow(pair));
 }
 
 // Every shelf ingredient not currently ticked, ranked by how many
@@ -2110,6 +2187,7 @@ function collectMostUsedMissing() {
   const list = Array.from(stats.values()).map(s => ({
     key: s.key,
     name: s.name,
+    cocktails: s.cocktails.slice().sort(compareCocktails),
     n: s.cocktails.length,
     // How many of these would newly become makeable from ticking just
     // this one bottle, versus how many already are (via a substitute
@@ -2125,6 +2203,9 @@ function renderMostUsedRow(item) {
   const row = document.createElement('div');
   row.className = 'most-used-row';
 
+  const textWrap = document.createElement('div');
+  textWrap.className = 'most-used-text-wrap';
+
   const text = document.createElement('span');
   text.className = 'most-used-text';
   text.appendChild(makeBottleNameButton(item.name, item.key));
@@ -2133,16 +2214,25 @@ function renderMostUsedRow(item) {
     rest += ` · ${item.substituteCount} you're making with a substitute`;
   }
   text.appendChild(document.createTextNode(rest));
-  row.appendChild(text);
+  textWrap.appendChild(text);
+
+  const names = document.createElement('span');
+  names.className = 'most-used-names';
+  item.cocktails.forEach((c, i) => {
+    if (i > 0) names.appendChild(document.createTextNode(' · '));
+    names.appendChild(makeCocktailNameLink(c));
+  });
+  textWrap.appendChild(names);
+
+  row.appendChild(textWrap);
   row.appendChild(makeGotItButton(item.name));
   return row;
 }
 
-function renderMostUsed() {
+function renderMostUsedFromSnapshot(list) {
   const section = document.getElementById('most-used-section');
   const rowsEl = document.getElementById('most-used-rows');
   const showAllBtn = document.getElementById('most-used-show-all');
-  const list = collectMostUsedMissing();
   rowsEl.innerHTML = '';
 
   if (list.length === 0) {
@@ -2152,10 +2242,10 @@ function renderMostUsed() {
   section.hidden = false;
 
   const showAll = section.dataset.showAll === 'true';
-  const visible = showAll ? list : list.slice(0, 10);
+  const visible = showAll ? list : list.slice(0, 6);
   for (const item of visible) rowsEl.appendChild(renderMostUsedRow(item));
 
-  if (list.length > 10) {
+  if (list.length > 6) {
     showAllBtn.hidden = false;
     showAllBtn.textContent = showAll ? 'Show fewer' : 'Show all';
   } else {
@@ -2163,12 +2253,35 @@ function renderMostUsed() {
   }
 }
 
-function renderNextBottles() {
+// Next Bottles freezes everything about its own display for the duration
+// of a single viewing — this snapshot is computed once per entry (see
+// renderNextBottles/switchView) and every row/count on the page is drawn
+// from it, never recomputed while the user is looking at it. Ticking a
+// bottle from here (toggleBottleGotInPlace) only ever updates that
+// bottle's own button in place; it deliberately never touches this.
+let nextBottlesSnapshot = null;
+
+function computeNextBottlesSnapshot() {
   const notMakeable = state.cocktails.filter(c => !isMakeable(c));
+  if (notMakeable.length === 0) return { allMakeable: true };
+
+  const groups = collectOneBottleAway();
+  const candidates = collectCandidateBottles();
+  const single = bestSingleBottle(candidates);
+  const pairRaw = candidates.length >= 2 ? bestPairBottles(candidates) : null;
+  const pair = (pairRaw && single && pairRaw.count > single.count) ? pairRaw : null;
+  if (pair) pair.cocktails = cocktailsNewlyMakeableIfTicked(pair.keys).sort(compareCocktails);
+  const mostUsed = collectMostUsedMissing();
+
+  return { allMakeable: false, groups, pair, mostUsed };
+}
+
+function renderNextBottlesFromSnapshot() {
+  const snap = nextBottlesSnapshot;
   const allMakeableEmpty = document.getElementById('next-all-makeable-empty');
   const sectionsWrap = document.getElementById('next-bottles-sections');
 
-  if (notMakeable.length === 0) {
+  if (!snap || snap.allMakeable) {
     allMakeableEmpty.hidden = false;
     sectionsWrap.hidden = true;
     return;
@@ -2176,9 +2289,17 @@ function renderNextBottles() {
   allMakeableEmpty.hidden = true;
   sectionsWrap.hidden = false;
 
-  renderOneBottleAway();
-  renderBestPair();
-  renderMostUsed();
+  renderOneBottleAwayFromSnapshot(snap.groups);
+  renderBestPairFromSnapshot(snap.pair);
+  renderMostUsedFromSnapshot(snap.mostUsed);
+}
+
+// Only this entry point recomputes the snapshot — called when the user
+// switches into the Next Bottles tab (switchView), which covers leaving
+// and coming back, and a fresh page load always computes fresh anyway.
+function renderNextBottles() {
+  nextBottlesSnapshot = computeNextBottlesSnapshot();
+  renderNextBottlesFromSnapshot();
 }
 
 /* ---------------------------------------------------------
@@ -2279,12 +2400,9 @@ function wireNav() {
   document.getElementById('most-used-show-all').addEventListener('click', () => {
     const section = document.getElementById('most-used-section');
     section.dataset.showAll = section.dataset.showAll === 'true' ? 'false' : 'true';
-    renderMostUsed();
-  });
-  document.getElementById('toast-undo-btn').addEventListener('click', () => {
-    const handler = toastUndoHandler;
-    hideToast();
-    if (handler) handler();
+    // Re-render from the frozen snapshot, not a fresh recompute — showing
+    // more/fewer rows is just a display toggle, not new data.
+    renderMostUsedFromSnapshot(nextBottlesSnapshot ? nextBottlesSnapshot.mostUsed : []);
   });
 }
 
@@ -2380,6 +2498,7 @@ function createIngredientRow(prefill) {
   wrapper.querySelector('.row-remove').addEventListener('click', () => {
     const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
     if (rows.length > 1) wrapper.remove();
+    updateVariantOfHint(); // removing a row doesn't fire input/change itself
   });
   wireIngredientRowDrag(wrapper);
   return wrapper;
@@ -2476,6 +2595,122 @@ function resolveVariantOf(rawName, excludeId) {
   return { target: matched, redirectedFrom: null };
 }
 
+/* ---------------------------------------------------------
+   Variant ingredient diff — worked out live from the two ingredient
+   lists, never stored, so it always stays correct when either cocktail
+   is edited. Ignores instructions, garnish, alternatives and the
+   optional flag; only name/amount/unit/category are compared.
+--------------------------------------------------------- */
+const DIFF_FRESH_WORDS_RE = /\b(freshly squeezed|fresh)\b/g;
+// Case-insensitive, with "fresh"/"freshly squeezed" stripped, so "Fresh
+// Lime Juice" matches "Lime Juice".
+function diffIngredientKey(name) {
+  return normalize(name).replace(DIFF_FRESH_WORDS_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+// True only when the two amounts are genuinely comparable and equal:
+// both volume units (compared via the app's oz<->ml conversion) or the
+// exact same non-volume unit. Different, non-comparable units (e.g. a
+// dash vs. a barspoon) are never "equal" — they fall through to the
+// "amount changed" case so the difference is still shown, just with
+// each side in its own unit.
+function diffAmountsEqual(a, b) {
+  const aVol = (UNITS[a.unit] || {}).volume;
+  const bVol = (UNITS[b.unit] || {}).volume;
+  if (aVol && bVol) return Math.abs(toMl(a.amount, a.unit) - toMl(b.amount, b.unit)) < 0.5;
+  if (!aVol && !bVol && a.unit === b.unit) return Math.abs(a.amount - b.amount) < 1e-9;
+  return false;
+}
+
+// "15 ml" / "2 dashes" — amount and unit only, no name. Volume amounts
+// display in the user's current oz/ml preference (ratio mode has no
+// meaning for a single added/removed ingredient, so it falls back to oz).
+function diffFormatAmount(ing) {
+  const isVol = (UNITS[ing.unit] || {}).volume;
+  if (isVol) {
+    const volUnit = state.unit === 'ml' ? 'ml' : 'oz';
+    const ml = toMl(ing.amount, ing.unit);
+    const amt = volUnit === 'ml' ? ml : fromMl(ml, 'oz');
+    const display = volUnit === 'oz' ? formatOz(amt) : formatMl(amt);
+    return `${display} ${volUnit}`;
+  }
+  const u = UNITS[ing.unit] || { label: ing.unit };
+  if (u.topUp) return 'top with';
+  if (u.freeform) return formatGeneric(ing.amount);
+  const label = ing.amount === 1 ? u.label : (u.pluralLabel || u.label + 's');
+  return `${formatGeneric(ing.amount)} ${label}`;
+}
+
+// Categorizes every ingredient into: changed (same ingredient, different
+// amount), swaps (a clean one-for-one removed+added pair in the same
+// shelf category, at the same amount), or plain added/removed.
+function computeIngredientChanges(original, variant) {
+  const origMap = new Map(original.ingredients.map(ing => [diffIngredientKey(ing.name), ing]));
+  const varMap = new Map(variant.ingredients.map(ing => [diffIngredientKey(ing.name), ing]));
+
+  const changed = [];
+  const removedOnly = [];
+  const addedOnly = [];
+
+  for (const [key, origIng] of origMap) {
+    if (varMap.has(key)) {
+      const varIng = varMap.get(key);
+      if (!diffAmountsEqual(origIng, varIng)) changed.push({ varIng, origIng });
+    } else {
+      removedOnly.push(origIng);
+    }
+  }
+  for (const [key, varIng] of varMap) {
+    if (!origMap.has(key)) addedOnly.push(varIng);
+  }
+
+  // Only a clean 1:1 match per category counts as a swap — anything
+  // messier (two removed, one added, etc.) is left as plain added/removed.
+  const removedByCategory = new Map();
+  for (const ing of removedOnly) {
+    if (!ing.category) continue;
+    if (!removedByCategory.has(ing.category)) removedByCategory.set(ing.category, []);
+    removedByCategory.get(ing.category).push(ing);
+  }
+  const addedByCategory = new Map();
+  for (const ing of addedOnly) {
+    if (!ing.category) continue;
+    if (!addedByCategory.has(ing.category)) addedByCategory.set(ing.category, []);
+    addedByCategory.get(ing.category).push(ing);
+  }
+
+  const swaps = [];
+  const swappedRemoved = new Set();
+  const swappedAdded = new Set();
+  for (const [category, removedList] of removedByCategory) {
+    const addedList = addedByCategory.get(category) || [];
+    if (removedList.length === 1 && addedList.length === 1 && diffAmountsEqual(removedList[0], addedList[0])) {
+      swaps.push({ removed: removedList[0], added: addedList[0] });
+      swappedRemoved.add(removedList[0]);
+      swappedAdded.add(addedList[0]);
+    }
+  }
+
+  return {
+    changed,
+    swaps,
+    removed: removedOnly.filter(ing => !swappedRemoved.has(ing)),
+    added: addedOnly.filter(ing => !swappedAdded.has(ing)),
+  };
+}
+
+// The "Ingredient changes:" line's parts, in a stable order (swaps,
+// amount changes, additions, removals). Empty when nothing differs.
+function formatIngredientChanges(original, variant) {
+  const { changed, swaps, removed, added } = computeIngredientChanges(original, variant);
+  const parts = [];
+  for (const s of swaps) parts.push(`${s.added.name} instead of ${s.removed.name}`);
+  for (const c of changed) parts.push(`${c.varIng.name} ${diffFormatAmount(c.varIng)} (was ${diffFormatAmount(c.origIng)})`);
+  for (const a of added) parts.push(`+ ${diffFormatAmount(a)} ${a.name}`);
+  for (const r of removed) parts.push(`− ${r.name}`);
+  return parts;
+}
+
 function updateVariantOfDatalist() {
   const datalist = document.getElementById('variant-of-datalist');
   datalist.innerHTML = state.cocktails
@@ -2488,11 +2723,13 @@ function updateVariantOfHint() {
   const input = document.getElementById('field-variant-of');
   const hint = document.getElementById('variant-of-hint');
   const noteField = document.getElementById('variant-note-field');
+  const preview = document.getElementById('variant-changes-preview');
   const raw = input.value.trim();
   if (!raw) {
     hint.hidden = true;
     hint.textContent = '';
     noteField.hidden = true;
+    preview.textContent = '';
     return;
   }
   const resolved = resolveVariantOf(raw, state.editingId);
@@ -2500,6 +2737,7 @@ function updateVariantOfHint() {
     hint.hidden = true;
     hint.textContent = '';
     noteField.hidden = true;
+    preview.textContent = '';
     return;
   }
   noteField.hidden = false;
@@ -2510,6 +2748,15 @@ function updateVariantOfHint() {
     hint.hidden = true;
     hint.textContent = '';
   }
+
+  // Live preview of the automatic "Ingredient changes" line, from the
+  // form's current draft ingredients vs. the chosen original's — so it's
+  // obvious what the note field doesn't need to repeat.
+  const { ingredients } = collectIngredientsFromForm();
+  const changes = formatIngredientChanges(resolved.target, { ingredients });
+  preview.textContent = changes.length > 0
+    ? `Ingredient changes: ${changes.join(' · ')}`
+    : 'Same ingredients, different method.';
 }
 
 function resetVariantFields() {
@@ -2520,6 +2767,7 @@ function resetVariantFields() {
   document.getElementById('field-variant-note').value = '';
   document.getElementById('variant-of-hint').hidden = true;
   document.getElementById('variant-of-hint').textContent = '';
+  document.getElementById('variant-changes-preview').textContent = '';
 }
 
 function setFormMode(mode, cocktail) {
@@ -2571,18 +2819,15 @@ function startEdit(cocktail) {
   const hasVariants = cocktailHasVariants(cocktail.id);
   document.getElementById('variant-locked-message').hidden = !hasVariants;
   document.getElementById('variant-of-field').hidden = hasVariants;
-  document.getElementById('variant-of-hint').hidden = true;
-  document.getElementById('variant-of-hint').textContent = '';
   if (hasVariants) {
     document.getElementById('field-variant-of').value = '';
-    document.getElementById('variant-note-field').hidden = true;
     document.getElementById('field-variant-note').value = '';
   } else {
     const original = cocktail.variantOf ? state.cocktails.find(c => c.id === cocktail.variantOf) : null;
     document.getElementById('field-variant-of').value = original ? original.name : '';
     document.getElementById('field-variant-note').value = cocktail.variantNote || '';
-    document.getElementById('variant-note-field').hidden = !original;
   }
+  updateVariantOfHint();
 
   setFormMode('edit', cocktail);
   document.getElementById('form-status').textContent = '';
@@ -2637,6 +2882,41 @@ async function deleteCocktail(id) {
   renderShelf();
 }
 
+// Reads the current ingredient rows straight out of the form — shared by
+// the submit handler and the live variant-of ingredient-changes preview,
+// so both always see exactly the same draft ingredients.
+function collectIngredientsFromForm() {
+  const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
+  const ingredients = [];
+  let missingCategory = false;
+  rows.forEach(row => {
+    const amountRaw = row.querySelector('.ing-amount').value;
+    const unit = row.querySelector('.ing-unit').value;
+    const ingName = row.querySelector('.ing-name').value.trim();
+    const isBase = row.querySelector('.ing-isbase').checked;
+    const isOptional = row.querySelector('.ing-optional').checked;
+    const category = row.querySelector('.ing-category').value.trim();
+    if (!ingName || amountRaw === '') return;
+    if (isBase && !category) missingCategory = true;
+    const ingredient = { name: ingName, amount: parseFloat(amountRaw), unit, isBase };
+    if (isOptional) ingredient.optional = true;
+    if (isBase) {
+      ingredient.category = category;
+      const alternatives = [];
+      row.querySelectorAll('.ingredient-alt-row').forEach(altRow => {
+        const altName = altRow.querySelector('.ing-alt-name').value.trim();
+        const altCategory = altRow.querySelector('.ing-alt-category').value.trim();
+        if (!altName) return; // an empty alternative row is just unused, not an error
+        if (!altCategory) missingCategory = true;
+        alternatives.push({ name: altName, category: altCategory });
+      });
+      if (alternatives.length > 0) ingredient.alternatives = alternatives;
+    }
+    ingredients.push(ingredient);
+  });
+  return { ingredients, missingCategory };
+}
+
 function wireAddForm() {
   document.getElementById('add-ingredient-btn').addEventListener('click', () => {
     document.getElementById('ingredient-rows').appendChild(createIngredientRow());
@@ -2644,6 +2924,13 @@ function wireAddForm() {
 
   document.getElementById('cancel-edit-btn').addEventListener('click', cancelEdit);
   document.getElementById('field-variant-of').addEventListener('input', updateVariantOfHint);
+  // Delegated, so it also covers ingredient rows added/removed later —
+  // keeps the live ingredient-changes preview current as the draft
+  // ingredients change, not just when "Variant of" itself changes.
+  // Both events: 'input' for text/number fields, 'change' for the unit
+  // <select> and the isBase/optional checkboxes.
+  document.getElementById('ingredient-rows').addEventListener('input', updateVariantOfHint);
+  document.getElementById('ingredient-rows').addEventListener('change', updateVariantOfHint);
 
   document.getElementById('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2655,34 +2942,7 @@ function wireAddForm() {
     const garnish = document.getElementById('field-garnish').value.trim();
     const notes = document.getElementById('field-notes').value.trim();
 
-    const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
-    const ingredients = [];
-    let missingCategory = false;
-    rows.forEach(row => {
-      const amountRaw = row.querySelector('.ing-amount').value;
-      const unit = row.querySelector('.ing-unit').value;
-      const ingName = row.querySelector('.ing-name').value.trim();
-      const isBase = row.querySelector('.ing-isbase').checked;
-      const isOptional = row.querySelector('.ing-optional').checked;
-      const category = row.querySelector('.ing-category').value.trim();
-      if (!ingName || amountRaw === '') return;
-      if (isBase && !category) missingCategory = true;
-      const ingredient = { name: ingName, amount: parseFloat(amountRaw), unit, isBase };
-      if (isOptional) ingredient.optional = true;
-      if (isBase) {
-        ingredient.category = category;
-        const alternatives = [];
-        row.querySelectorAll('.ingredient-alt-row').forEach(altRow => {
-          const altName = altRow.querySelector('.ing-alt-name').value.trim();
-          const altCategory = altRow.querySelector('.ing-alt-category').value.trim();
-          if (!altName) return; // an empty alternative row is just unused, not an error
-          if (!altCategory) missingCategory = true;
-          alternatives.push({ name: altName, category: altCategory });
-        });
-        if (alternatives.length > 0) ingredient.alternatives = alternatives;
-      }
-      ingredients.push(ingredient);
-    });
+    const { ingredients, missingCategory } = collectIngredientsFromForm();
 
     if (!name || ingredients.length === 0 || !instructions) {
       statusEl.style.color = '#8B3A2B';

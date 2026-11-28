@@ -189,24 +189,6 @@ main { padding: 0; }
   background: var(--dot-color, var(--gold));
 }
 
-/* A count badge trailing a rail row — plain number on Browse, a
-   makeable/total ratio on My Shelf (the makeable half in a brighter
-   green than --emerald itself, which is too dark to read reliably as
-   small text against this rail's near-black background). */
-.rail-count {
-  margin-left: auto;
-  padding-left: 8px;
-  font-size: 0.78rem;
-  color: var(--paper-dim);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.rail-count-makeable {
-  color: #3F9C72;
-  font-weight: 700;
-}
-
 .category-btn.is-active {
   background: var(--ink-soft);
   color: var(--gold-bright);
@@ -626,6 +608,13 @@ main { padding: 0; }
 }
 .card-variant-link:hover { color: var(--ink); }
 
+.card-variant-changes {
+  font-size: 0.8rem;
+  color: #5b4d2e;
+  margin: 0 0 6px;
+}
+.card-variant-changes-detail { font-weight: 600; }
+
 .card-variant-note {
   font-size: 0.82rem;
   color: #5b4d2e;
@@ -744,41 +733,42 @@ body.modal-open { overflow: hidden; }
   font-size: 0.9rem;
 }
 
-.bottle-modal-list {
+/* Cocktail name links read dark-on-light inside this overlay (parchment
+   background), unlike their dim-on-dark default everywhere else on
+   Next Bottles. */
+#bottle-modal-slot .cocktail-name-link { color: var(--ink); }
+#bottle-modal-slot .cocktail-name-link:hover,
+#bottle-modal-slot .cocktail-name-link:focus-visible { color: var(--gold); }
+
+.bottle-modal-group { margin-bottom: 20px; }
+.bottle-modal-group:last-child { margin-bottom: 0; }
+
+.bottle-modal-group-heading {
+  font-family: 'Cinzel', serif;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+.bottle-modal-group-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
-.bottle-modal-row {
+.bottle-modal-group-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--paper-line);
-  padding: 10px 2px;
-  font-family: inherit;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.9rem;
 }
-.bottle-modal-row:last-child { border-bottom: none; }
-.bottle-modal-row:hover { background: rgba(198, 153, 47, 0.12); }
 
-.bottle-modal-cocktail-name { font-weight: 600; }
-
-.bottle-modal-status {
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  flex-shrink: 0;
+.bottle-modal-group-detail {
+  color: #5b4d2e;
+  font-size: 0.85rem;
 }
-.bottle-modal-status.is-makeable { color: var(--emerald); }
-.bottle-modal-status.is-missing { color: var(--burgundy); }
 
 .modal-name-row {
   display: flex;
@@ -1261,27 +1251,6 @@ body.modal-open { overflow: hidden; }
 }
 
 /* ---------------------------------------------------------
-   Nav badge — count pill on the Next Bottles tab
---------------------------------------------------------- */
-.nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 6px;
-  border-radius: 999px;
-  background: var(--burgundy);
-  color: var(--paper);
-  font-size: 0.68rem;
-  font-weight: 700;
-  vertical-align: middle;
-}
-.nav-badge[hidden] { display: none; }
-.nav-btn.is-active .nav-badge { background: var(--ink); color: var(--gold-bright); }
-
-/* ---------------------------------------------------------
    Next Bottles view
 --------------------------------------------------------- */
 .next-bottles-view { max-width: 920px; }
@@ -1293,15 +1262,27 @@ body.modal-open { overflow: hidden; }
   margin: 0 0 22px;
 }
 
-.next-section { margin-bottom: 30px; }
+/* One consistent spacing scale for the whole page: 40px between
+   sections, 24px between a section's heading block (heading + its
+   explainer line) and its rows, 8-10px between rows within a section —
+   see .one-away-row/.most-used-row/.unlocks-one-grid below. */
+.next-section { margin-bottom: 40px; }
+.next-section:last-child { margin-bottom: 0; }
 
 .next-section h3 {
   font-family: var(--font-display);
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--gold-bright);
-  margin: 0 0 14px;
+  margin: 0 0 6px;
   letter-spacing: 0.02em;
+}
+
+/* Never link-colored — this is explanatory text, not a control. */
+.next-section-intro {
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+  margin: 0 0 24px;
 }
 
 .next-section h4 {
@@ -1318,6 +1299,7 @@ body.modal-open { overflow: hidden; }
   gap: 12px;
   margin-bottom: 10px;
 }
+.one-away-row:last-child { margin-bottom: 0; }
 
 .one-away-details {
   flex: 1;
@@ -1334,17 +1316,25 @@ body.modal-open { overflow: hidden; }
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 10px;
-  padding: 12px 0;
+  padding: 12px 10px;
+  margin: 0 -10px;
+  border-radius: var(--radius);
   list-style: none;
 }
 .one-away-details summary::-webkit-details-marker { display: none; }
 .one-away-details summary::before {
   content: "\25B8";
   color: var(--gold);
+  transition: transform 0.15s ease;
 }
-.one-away-details[open] summary::before { content: "\25BE"; }
+.one-away-details[open] summary::before { content: "\25B8"; transform: rotate(90deg); }
+.one-away-details summary:hover,
+.one-away-details summary:focus-visible { background: rgba(198, 153, 47, 0.1); }
 
-.bottle-name { font-weight: 700; color: var(--paper); }
+/* A bottle name wherever it's mentioned — brass, underlined only on
+   hover/focus so the default state reads calm but still distinct from
+   plain text. */
+.bottle-name { font-weight: 700; color: var(--gold); }
 
 .unlocks-badge {
   background: var(--gold);
@@ -1354,6 +1344,24 @@ body.modal-open { overflow: hidden; }
   padding: 2px 9px;
   border-radius: 999px;
   letter-spacing: 0.02em;
+}
+
+/* A cocktail name wherever it's mentioned on Next Bottles or in a bottle
+   overlay — a lighter link style than a bottle name's, underlined on
+   hover/focus so it still reads as clickable. */
+.cocktail-name-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--paper-dim);
+  cursor: pointer;
+  text-decoration: none;
+}
+.cocktail-name-link:hover,
+.cocktail-name-link:focus-visible {
+  text-decoration: underline;
+  color: var(--paper);
 }
 
 .one-away-names {
@@ -1371,10 +1379,17 @@ body.modal-open { overflow: hidden; }
   align-self: flex-start;
   white-space: nowrap;
   margin-top: 2px;
+  min-height: 44px;
   border-color: var(--ink-line);
   color: var(--paper);
 }
 .got-it-btn:hover { border-color: var(--gold); color: var(--gold-bright); }
+.got-it-btn.is-added {
+  border-color: var(--emerald);
+  background: var(--emerald);
+  color: var(--paper);
+}
+.got-it-btn.is-added:hover { border-color: #3F9C72; background: #3F9C72; }
 
 .unlocks-one-grid {
   display: grid;
@@ -1407,22 +1422,17 @@ body.modal-open { overflow: hidden; }
 
 .unlocks-one-cocktail { color: var(--paper); }
 
-.best-pair-line {
-  display: block;
-  width: 100%;
-  background: var(--ink-soft);
-  border: 1px solid var(--gold);
-  border-radius: var(--radius);
-  padding: 12px 16px;
-  margin: 0 0 30px;
-  font-size: 0.92rem;
-  font-family: inherit;
+.best-pair-row { margin-bottom: 30px; }
+
+.best-pair-label {
   color: var(--paper);
-  text-align: left;
-  cursor: pointer;
+  font-size: 0.95rem;
 }
-.best-pair-line:hover { border-color: var(--gold-bright); }
-.best-pair-line[hidden] { display: none; }
+
+.best-pair-plus {
+  color: var(--paper-dim);
+  font-weight: 700;
+}
 
 .bottle-name-link {
   background: none;
@@ -1430,9 +1440,13 @@ body.modal-open { overflow: hidden; }
   padding: 0;
   font-family: inherit;
   cursor: pointer;
-  text-decoration: underline;
+  text-decoration: none;
 }
-.bottle-name-link:hover { color: var(--gold-bright); }
+.bottle-name-link:hover,
+.bottle-name-link:focus-visible {
+  text-decoration: underline;
+  color: var(--gold-bright);
+}
 
 .most-used-row {
   display: flex;
@@ -1443,7 +1457,15 @@ body.modal-open { overflow: hidden; }
   background: var(--ink-soft);
   border: 1px solid var(--ink-line);
   border-radius: var(--radius);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+.most-used-row:last-child { margin-bottom: 0; }
+
+.most-used-text-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .most-used-text {
@@ -1452,42 +1474,10 @@ body.modal-open { overflow: hidden; }
   min-width: 0;
 }
 
-/* ---------------------------------------------------------
-   Toast (e.g. "Got it" undo)
----------------------------------------------------------- */
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--ink-soft);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--radius);
-  padding: 12px 18px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-  z-index: 200;
-  max-width: calc(100vw - 32px);
+.most-used-names {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
 }
-.toast[hidden] { display: none; }
-.toast-message {
-  color: var(--paper);
-  font-size: 0.9rem;
-}
-.toast-undo-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--gold-bright);
-  font-weight: 700;
-  font-size: 0.9rem;
-  cursor: pointer;
-  text-decoration: underline;
-  flex-shrink: 0;
-}
-.toast-undo-btn:hover { color: var(--gold); }
 
 /* ---------------------------------------------------------
    Responsive
@@ -1648,8 +1638,14 @@ body.modal-open { overflow: hidden; }
 
   .card-made-btn { padding: 8px 14px; }
 
-  /* Next Bottles: the Got it button drops below its row instead of
-     squeezing beside a collapsible row/unlocks-one item. */
+  /* Next Bottles: the Got it button (and, for most-used rows, the badge
+     text above it) drops below the name instead of squeezing beside a
+     collapsible row/unlocks-one item/most-used row, and the spacing
+     scale shrinks proportionally (40/24/10px -> 28/16/8px). */
   .one-away-row { flex-direction: column; align-items: stretch; }
   .unlocks-one-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  .most-used-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .next-section { margin-bottom: 28px; }
+  .next-section-intro { margin-bottom: 16px; }
+  .one-away-row, .most-used-row { margin-bottom: 8px; }
 }
