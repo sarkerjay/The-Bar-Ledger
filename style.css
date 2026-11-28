@@ -762,6 +762,43 @@ body.modal-open { overflow: hidden; }
 .bottle-modal-status.is-makeable { color: var(--emerald); }
 .bottle-modal-status.is-missing { color: var(--burgundy); }
 
+/* Cocktail name links read dark-on-light inside this overlay (parchment
+   background), unlike their dim-on-dark default everywhere else on
+   Next Bottles. */
+#bottle-modal-slot .cocktail-name-link { color: var(--ink); }
+#bottle-modal-slot .cocktail-name-link:hover,
+#bottle-modal-slot .cocktail-name-link:focus-visible { color: var(--gold); }
+
+.bottle-modal-group { margin-bottom: 20px; }
+.bottle-modal-group:last-child { margin-bottom: 0; }
+
+.bottle-modal-group-heading {
+  font-family: 'Cinzel', serif;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+.bottle-modal-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bottle-modal-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.bottle-modal-group-detail {
+  color: #5b4d2e;
+  font-size: 0.85rem;
+}
+
 .modal-name-row {
   display: flex;
   align-items: center;
@@ -1317,6 +1354,24 @@ body.modal-open { overflow: hidden; }
   letter-spacing: 0.02em;
 }
 
+/* A cocktail name wherever it's mentioned on Next Bottles or in a bottle
+   overlay — a lighter link style than a bottle name's, underlined on
+   hover/focus so it still reads as clickable. */
+.cocktail-name-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--paper-dim);
+  cursor: pointer;
+  text-decoration: none;
+}
+.cocktail-name-link:hover,
+.cocktail-name-link:focus-visible {
+  text-decoration: underline;
+  color: var(--paper);
+}
+
 .one-away-names {
   color: var(--paper-dim);
   font-size: 0.82rem;
@@ -1413,10 +1468,22 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 8px;
 }
 
+.most-used-text-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .most-used-text {
   font-size: 0.88rem;
   color: var(--paper-dim);
   min-width: 0;
+}
+
+.most-used-names {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
 }
 
 /* ---------------------------------------------------------
