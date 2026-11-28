@@ -1697,12 +1697,33 @@ function renderShelf() {
 /* ---------------------------------------------------------
    Rendering: Next Bottles view
 --------------------------------------------------------- */
+// A single toast at a time: showing a new one replaces whatever is
+// showing. The Undo button's click handler is wired once in wireNav()
+// and just calls whatever's currently in toastUndoHandler.
+let toastTimer = null;
+let toastUndoHandler = null;
+function showToast(message, onUndo) {
+  const toast = document.getElementById('toast');
+  const msgEl = document.getElementById('toast-message');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastUndoHandler = onUndo;
+  msgEl.textContent = message;
+  toast.hidden = false;
+  toastTimer = setTimeout(hideToast, 6000);
+}
+function hideToast() {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = null;
+  toastUndoHandler = null;
+  document.getElementById('toast').hidden = true;
+}
+
 // Ticks a bottle's main ingredient on the shelf (optimistic update, same
-// pattern as the shelf-manager's own toggle) and refreshes every view
-// that could show its effect. No undo toast yet — added in a follow-up
-// commit; this is the plain tick-and-save version.
+// pattern as the shelf-manager's own toggle), refreshes every view that
+// could show its effect, and offers an undo toast.
 async function markBottleGot(name) {
   const key = normalize(name);
+  const wasStocked = !!state.shelf[key];
   state.shelf[key] = true;
   renderBrowse();
   renderShelfManager();
@@ -1710,14 +1731,35 @@ async function markBottleGot(name) {
   renderNextBottles();
   try {
     await upsertShelfRemote(key, true);
+    showToast(`${name} added to your shelf`, () => undoBottleGot(name, wasStocked));
   } catch (err) {
     console.error('Failed to save shelf toggle:', err);
-    state.shelf[key] = false;
+    state.shelf[key] = wasStocked;
     renderBrowse();
     renderShelfManager();
     renderShelf();
     renderNextBottles();
     alert("Couldn't save that — check your connection and try again.");
+  }
+}
+
+async function undoBottleGot(name, previousValue) {
+  const key = normalize(name);
+  state.shelf[key] = previousValue;
+  renderBrowse();
+  renderShelfManager();
+  renderShelf();
+  renderNextBottles();
+  try {
+    await upsertShelfRemote(key, previousValue);
+  } catch (err) {
+    console.error('Failed to save undo:', err);
+    state.shelf[key] = !previousValue;
+    renderBrowse();
+    renderShelfManager();
+    renderShelf();
+    renderNextBottles();
+    alert("Couldn't undo that — check your connection and try again.");
   }
 }
 
@@ -2074,6 +2116,11 @@ function wireNav() {
     const section = document.getElementById('most-used-section');
     section.dataset.showAll = section.dataset.showAll === 'true' ? 'false' : 'true';
     renderMostUsed();
+  });
+  document.getElementById('toast-undo-btn').addEventListener('click', () => {
+    const handler = toastUndoHandler;
+    hideToast();
+    if (handler) handler();
   });
 }
 
