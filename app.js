@@ -429,18 +429,82 @@ function ingredientDisplayName(ingredient) {
   return `${ingredient.name} (or ${alts.join(', ')})`;
 }
 
-// A slot counts as stocked if the primary name OR any alternative is on
-// the shelf — you only need one of them. An optional slot never counts as
-// missing at all — it's skipped outright, alternatives included, since
-// skipping it is always an option regardless of what's on the shelf.
+// A "shelf slot" is a base ingredient that isn't optional — the one unit
+// every makeable check, count and Next Bottles list works against, so the
+// numbers everywhere can never disagree with each other. Optional
+// ingredients are ignored here and nowhere else needs to re-derive that.
+function shelfSlots(cocktail) {
+  return getBaseIngredients(cocktail).filter(i => !i.optional);
+}
+
+// A slot counts as covered if its primary name OR any alternative is on
+// the shelf — you only need one of them.
+function isSlotCovered(slot) {
+  return ingredientNames(slot).some(n => state.shelf[normalize(n)]);
+}
+
 function missingBaseIngredients(cocktail) {
-  return getBaseIngredients(cocktail).filter(i => !i.optional && !ingredientNames(i).some(n => state.shelf[normalize(n)]));
+  return shelfSlots(cocktail).filter(slot => !isSlotCovered(slot));
 }
 
 function isMakeable(cocktail) {
   const bases = getBaseIngredients(cocktail);
   if (bases.length === 0) return true; // nothing tagged to check against
   return missingBaseIngredients(cocktail).length === 0;
+}
+
+// The single slot standing between this cocktail and makeable, or null if
+// it's already makeable or still missing more than one thing.
+function oneBottleAwaySlot(cocktail) {
+  const missing = missingBaseIngredients(cocktail);
+  return missing.length === 1 ? missing[0] : null;
+}
+
+// Every one-bottle-away cocktail, grouped by the "bottle" you'd need to
+// buy — the main ingredient name of its single missing slot. The same
+// bottle never appears twice even if different cocktails' slots list
+// slightly different alternatives: the label is the union of every
+// alternative seen for that main name. Sorted by how many cocktails it
+// unlocks (highest first), then alphabetically.
+function collectOneBottleAway() {
+  const groups = new Map(); // normalized main name -> { name, alternatives: Set, cocktails: [] }
+  for (const c of state.cocktails) {
+    const slot = oneBottleAwaySlot(c);
+    if (!slot) continue;
+    const key = normalize(slot.name);
+    if (!groups.has(key)) groups.set(key, { key, name: slot.name, alternatives: new Set(), cocktails: [] });
+    const g = groups.get(key);
+    for (const alt of (slot.alternatives || [])) {
+      if (alt.name) g.alternatives.add(alt.name);
+    }
+    g.cocktails.push(c);
+  }
+  const list = Array.from(groups.values()).map(g => ({
+    key: g.key,
+    name: g.name,
+    label: g.name + Array.from(g.alternatives).map(a => ` or ${a}`).join(''),
+    cocktails: g.cocktails.slice().sort(compareCocktails),
+  }));
+  list.sort((a, b) => b.cocktails.length - a.cocktails.length || a.name.localeCompare(b.name));
+  return list;
+}
+
+// How many currently-not-makeable cocktails would become makeable if every
+// (already-normalized) name in namesToTick were ticked on the shelf, on top
+// of what's already there — never mutates state.shelf, just simulates
+// against a Set overlay. Used for the "best single/pair bottle" math.
+function countNewlyMakeableIfTicked(namesToTick) {
+  const extra = namesToTick instanceof Set ? namesToTick : new Set(namesToTick);
+  const wouldBeCovered = (slot) => ingredientNames(slot).some(n => {
+    const k = normalize(n);
+    return state.shelf[k] || extra.has(k);
+  });
+  let count = 0;
+  for (const c of state.cocktails) {
+    if (isMakeable(c)) continue;
+    if (shelfSlots(c).every(wouldBeCovered)) count++;
+  }
+  return count;
 }
 
 function categoryKey(label) {
@@ -489,6 +553,47 @@ function cocktailMatchesMadeFilter(cocktail, filter) {
   if (filter === 'made') return !!cocktail.isMade;
   if (filter === 'unmade') return !cocktail.isMade;
   return true; // 'all'
+}
+
+// The noun phrase after a Browse result count, e.g. "cocktails", "favourite
+// cocktails", "gin cocktails" — singular only when n (the number it's
+// immediately trailing) is 1, so it's never "1 cocktails".
+function categoryCountNoun(key, n) {
+  const word = n === 1 ? 'cocktail' : 'cocktails';
+  if (key === 'all') return word;
+  if (key === FAVORITES_KEY) return `favourite ${word}`;
+  const cat = collectCategories().find(c => c.key === key);
+  return `${(cat ? cat.label : 'Other').toLowerCase()} ${word}`;
+}
+
+// "26 gin cocktails" (no search) or "2 of 26 gin cocktails" (searching) —
+// the second number is always the category/favourites population *before*
+// search, per the shared result-count rules.
+function browseCountText() {
+  const categoryPop = state.cocktails.filter(c => cocktailMatchesCategory(c, state.browseCategory));
+  const n = categoryPop.length;
+  const query = (state.browseSearch || '').trim();
+  const noun = categoryCountNoun(state.browseCategory, n);
+  if (!query) return `${n} ${noun}`;
+  const m = categoryPop.filter(c => cocktailMatchesSearch(c, query)).length;
+  return `${m} of ${n} ${noun}`;
+}
+
+// "46 of 88 cocktails makeable" (no search — the baseline ratio) or
+// "3 of 46 makeable" (searching — narrows *within* the makeable set, so
+// the denominator becomes however many were makeable a moment ago, not
+// the category's full total).
+function shelfCountText() {
+  const categoryPop = state.cocktails.filter(c => cocktailMatchesCategory(c, state.shelfCategory));
+  const total = categoryPop.length;
+  const makeableCount = categoryPop.filter(isMakeable).length;
+  const query = (state.shelfSearch || '').trim();
+  if (!query) {
+    const word = total === 1 ? 'cocktail' : 'cocktails';
+    return `${makeableCount} of ${total} ${word} makeable`;
+  }
+  const matches = categoryPop.filter(c => isMakeable(c) && cocktailMatchesSearch(c, query)).length;
+  return `${matches} of ${makeableCount} makeable`;
 }
 
 // Favorited cocktails first (A-Z among themselves), then everything else
@@ -767,17 +872,23 @@ function gcdArray(arr) { return arr.reduce((a, b) => gcd(a, b)); }
 // the ratio — it's meant to describe the core drink. Dashes, spoons,
 // whole items, and any optional ingredient (volume or not) are listed
 // separately, each in its own native unit (no oz/ml conversion, same as
-// a dash always was).
+// a dash always was). `keys` on every line is the set of normalized
+// ingredient names it represents — a plain line has just its own, the
+// combined ratio line has one per ingredient folded into it — so a
+// caller (the Next Bottles missing-ingredient highlight) can tell
+// whether a given line is the one that needs highlighting without
+// re-parsing the formatted text.
 function buildRatioLines(cocktail) {
   const core = cocktail.ingredients.filter(i => !i.optional && (UNITS[i.unit] || {}).volume);
   const extras = cocktail.ingredients.filter(i => i.optional || !(UNITS[i.unit] || {}).volume);
   const extraLines = extras.map(i => ({
     text: (UNITS[i.unit] || {}).volume ? formatVolumeLine(i, i.unit) : formatNonVolumeLine(i),
     isOptional: !!i.optional,
+    keys: [normalize(i.name)],
   }));
 
   if (core.length === 0) {
-    return { ratioLine: null, extraLines };
+    return { ratioLine: null, extraLines, coreKeys: [] };
   }
   const mls = core.map(i => toMl(i.amount, i.unit));
   // Scale to integers (rounded to 0.01ml) so GCD reduction finds the true
@@ -786,43 +897,59 @@ function buildRatioLines(cocktail) {
   const g = gcdArray(scaled) || 1;
   const ints = scaled.map(v => Math.round(v / g));
   const ratioLine = core.map((ing, idx) => `${ints[idx]} ${ing.name}`).join(' : ');
-  return { ratioLine, extraLines };
+  return { ratioLine, extraLines, coreKeys: core.map(i => normalize(i.name)) };
 }
 
 function buildIngredientLines(cocktail, unitMode) {
   if (unitMode === 'ratio') {
-    const { ratioLine, extraLines } = buildRatioLines(cocktail);
+    const { ratioLine, extraLines, coreKeys } = buildRatioLines(cocktail);
     const lines = [];
-    if (ratioLine) lines.push({ text: ratioLine, isRatio: true, isOptional: false });
-    for (const l of extraLines) lines.push({ text: l.text, isRatio: false, isOptional: l.isOptional });
+    if (ratioLine) lines.push({ text: ratioLine, isRatio: true, isOptional: false, keys: coreKeys });
+    for (const l of extraLines) lines.push({ text: l.text, isRatio: false, isOptional: l.isOptional, keys: l.keys });
     return lines;
   }
   return cocktail.ingredients.map(ing => {
     const isVol = (UNITS[ing.unit] || {}).volume;
     const text = isVol ? formatVolumeLine(ing, unitMode) : formatNonVolumeLine(ing);
-    return { text, isRatio: false, isOptional: !!ing.optional };
+    return { text, isRatio: false, isOptional: !!ing.optional, keys: [normalize(ing.name)] };
   });
 }
 
 /* ---------------------------------------------------------
    Rendering: category rails
 --------------------------------------------------------- */
+// A per-category count badge beside each rail row — 'browse' just shows
+// how many cocktails match that category; 'shelf' shows "makeable/total"
+// with the makeable half in emerald, so you can see at a glance which
+// categories are worth exploring without leaving the rail. Omitted
+// entirely when countsMode is falsy (not currently used anywhere, kept
+// in case a future caller wants the plain rail with no numbers).
+function railCountHtml(key, countsMode) {
+  if (!countsMode) return '';
+  const pop = state.cocktails.filter(c => cocktailMatchesCategory(c, key));
+  if (countsMode === 'shelf') {
+    const makeable = pop.filter(isMakeable).length;
+    return `<span class="rail-count"><span class="rail-count-makeable">${makeable}</span>/${pop.length}</span>`;
+  }
+  return `<span class="rail-count">${pop.length}</span>`;
+}
+
 // hiddenKeys (optional) lets a caller suppress specific category rows —
 // used by the shelf rail to hide categories with no currently-makeable
 // cocktail, while the browse rail (which passes nothing) always shows
 // every category regardless of how many cocktails currently match it.
-function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
+function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys, countsMode) {
   const hidden = hiddenKeys || new Set();
   containerEl.innerHTML = '';
   const favBtn = document.createElement('button');
   favBtn.className = 'category-btn category-btn-favorites' + (activeKey === FAVORITES_KEY ? ' is-active' : '');
-  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites`;
+  favBtn.innerHTML = `<span class="dot star-dot">★</span> Favorites${railCountHtml(FAVORITES_KEY, countsMode)}`;
   favBtn.addEventListener('click', () => onSelect(FAVORITES_KEY));
   containerEl.appendChild(favBtn);
 
   const allBtn = document.createElement('button');
   allBtn.className = 'category-btn' + (activeKey === 'all' ? ' is-active' : '');
-  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails`;
+  allBtn.innerHTML = `<span class="dot" style="--dot-color:#C6992F"></span> All cocktails${railCountHtml('all', countsMode)}`;
   allBtn.addEventListener('click', () => onSelect('all'));
   containerEl.appendChild(allBtn);
 
@@ -832,7 +959,7 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'category-btn' + (activeKey === cat.key ? ' is-active' : '');
-    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}`;
+    btn.innerHTML = `<span class="dot" style="--dot-color:${cat.color}"></span> ${cat.label}${railCountHtml(cat.key, countsMode)}`;
     btn.addEventListener('click', () => onSelect(cat.key));
     containerEl.appendChild(btn);
   }
@@ -842,7 +969,7 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
    Rendering: cocktail card
 --------------------------------------------------------- */
 function renderCard(cocktail, unitMode, opts) {
-  const { showAvailability, expanded, inModal } = opts;
+  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey } = opts;
   const card = document.createElement('article');
   card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable');
   const tabLabel = primaryTabLabel(cocktail);
@@ -863,6 +990,13 @@ function renderCard(cocktail, unitMode, opts) {
   favBtn.textContent = cocktail.isFavorite ? '★' : '☆';
   favBtn.addEventListener('click', () => toggleFavorite(cocktail));
   card.appendChild(favBtn);
+
+  if (missingBottleLabel) {
+    const missingTag = document.createElement('p');
+    missingTag.className = 'card-missing-tag';
+    missingTag.textContent = `Missing · ${missingBottleLabel}`;
+    card.appendChild(missingTag);
+  }
 
   const name = document.createElement('h3');
   name.className = 'card-name';
@@ -913,6 +1047,9 @@ function renderCard(cocktail, unitMode, opts) {
   for (const line of buildIngredientLines(cocktail, unitMode)) {
     const li = document.createElement('li');
     if (line.isRatio) li.className = 'ratio-line';
+    if (missingHighlightKey && line.keys && line.keys.includes(missingHighlightKey)) {
+      li.className = (li.className ? li.className + ' ' : '') + 'ingredient-missing';
+    }
     li.appendChild(document.createTextNode(line.text));
     if (line.isOptional) {
       const tag = document.createElement('span');
@@ -1100,13 +1237,34 @@ function wireModal() {
 /* ---------------------------------------------------------
    Rendering: Browse view
 --------------------------------------------------------- */
+// Zero results while a search is active gets its own message + a "Clear
+// search" button, instead of the view's generic "nothing here" copy — el
+// is the existing <p class="empty-state"> for that grid (rebuilt from
+// scratch each call, since it swaps between the two states).
+function renderSearchEmptyState(el, query, defaultMessage, onClear) {
+  const q = (query || '').trim();
+  el.innerHTML = '';
+  if (!q) {
+    el.textContent = defaultMessage;
+    return;
+  }
+  el.appendChild(document.createTextNode(`No cocktails match "${q}". `));
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'link-btn';
+  btn.textContent = 'Clear search';
+  btn.addEventListener('click', onClear);
+  el.appendChild(btn);
+}
+
 function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
     state.browseCategory = key;
     renderBrowse();
-  });
+  }, null, 'browse');
   syncUnitToggle('unit-toggle-browse');
   syncMadeFilterToggle('made-filter-browse', state.browseMadeFilter);
+  document.getElementById('count-browse').textContent = browseCountText();
 
   const grid = document.getElementById('browse-grid');
   const empty = document.getElementById('browse-empty');
@@ -1119,6 +1277,11 @@ function renderBrowse() {
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
+    renderSearchEmptyState(empty, state.browseSearch, 'No cocktails in this category yet. Add one from the "Add Cocktail" tab.', () => {
+      state.browseSearch = '';
+      document.getElementById('search-browse').value = '';
+      renderBrowse();
+    });
     empty.hidden = false;
   } else {
     empty.hidden = true;
@@ -1465,6 +1628,28 @@ function renderShelfManager() {
   container.appendChild(featuredCol);
 }
 
+// The "N more cocktails are one bottle away →" line under My Shelf's
+// result count, and the matching nav badge on the Next Bottles tab —
+// same number, one place computing it, both hidden entirely at 0 since
+// there's nothing useful to link to. Wired once (see wireNav) rather
+// than re-attaching a listener on every render.
+function updateNextBottlesIndicators() {
+  const wrap = document.getElementById('next-bottles-line');
+  const link = document.getElementById('next-bottles-link');
+  const badge = document.getElementById('next-bottles-badge');
+  const n = state.cocktails.filter(c => oneBottleAwaySlot(c) !== null).length;
+  if (n === 0) {
+    wrap.hidden = true;
+    badge.hidden = true;
+    return;
+  }
+  const verb = n === 1 ? 'cocktail is' : 'cocktails are';
+  link.textContent = `${n} more ${verb} one bottle away →`;
+  wrap.hidden = false;
+  badge.textContent = String(n);
+  badge.hidden = false;
+}
+
 function renderShelf() {
   const hiddenCategories = shelfHiddenCategoryKeys();
   // The active tab just lost its only makeable cocktail (e.g. its last
@@ -1477,9 +1662,11 @@ function renderShelf() {
   renderCategoryRail(document.getElementById('shelf-categories'), state.shelfCategory, (key) => {
     state.shelfCategory = key;
     renderShelf();
-  }, hiddenCategories);
+  }, hiddenCategories, 'shelf');
   syncUnitToggle('unit-toggle-shelf');
   syncMadeFilterToggle('made-filter-shelf', state.shelfMadeFilter);
+  document.getElementById('count-shelf').textContent = shelfCountText();
+  updateNextBottlesIndicators();
 
   const grid = document.getElementById('shelf-grid');
   const empty = document.getElementById('shelf-empty');
@@ -1493,6 +1680,11 @@ function renderShelf() {
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
+    renderSearchEmptyState(empty, state.shelfSearch, 'Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.', () => {
+      state.shelfSearch = '';
+      document.getElementById('search-shelf').value = '';
+      renderShelf();
+    });
     empty.hidden = false;
   } else {
     empty.hidden = true;
@@ -1500,6 +1692,329 @@ function renderShelf() {
       grid.appendChild(renderCard(c, state.unit, { showAvailability: false }));
     }
   }
+}
+
+/* ---------------------------------------------------------
+   Rendering: Next Bottles view
+--------------------------------------------------------- */
+// A single toast at a time: showing a new one replaces whatever is
+// showing. The Undo button's click handler is wired once in wireNav()
+// and just calls whatever's currently in toastUndoHandler.
+let toastTimer = null;
+let toastUndoHandler = null;
+function showToast(message, onUndo) {
+  const toast = document.getElementById('toast');
+  const msgEl = document.getElementById('toast-message');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastUndoHandler = onUndo;
+  msgEl.textContent = message;
+  toast.hidden = false;
+  toastTimer = setTimeout(hideToast, 6000);
+}
+function hideToast() {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = null;
+  toastUndoHandler = null;
+  document.getElementById('toast').hidden = true;
+}
+
+// Ticks a bottle's main ingredient on the shelf (optimistic update, same
+// pattern as the shelf-manager's own toggle), refreshes every view that
+// could show its effect, and offers an undo toast.
+async function markBottleGot(name) {
+  const key = normalize(name);
+  const wasStocked = !!state.shelf[key];
+  state.shelf[key] = true;
+  renderBrowse();
+  renderShelfManager();
+  renderShelf();
+  renderNextBottles();
+  try {
+    await upsertShelfRemote(key, true);
+    showToast(`${name} added to your shelf`, () => undoBottleGot(name, wasStocked));
+  } catch (err) {
+    console.error('Failed to save shelf toggle:', err);
+    state.shelf[key] = wasStocked;
+    renderBrowse();
+    renderShelfManager();
+    renderShelf();
+    renderNextBottles();
+    alert("Couldn't save that — check your connection and try again.");
+  }
+}
+
+async function undoBottleGot(name, previousValue) {
+  const key = normalize(name);
+  state.shelf[key] = previousValue;
+  renderBrowse();
+  renderShelfManager();
+  renderShelf();
+  renderNextBottles();
+  try {
+    await upsertShelfRemote(key, previousValue);
+  } catch (err) {
+    console.error('Failed to save undo:', err);
+    state.shelf[key] = !previousValue;
+    renderBrowse();
+    renderShelfManager();
+    renderShelf();
+    renderNextBottles();
+    alert("Couldn't undo that — check your connection and try again.");
+  }
+}
+
+function makeGotItButton(bottleName) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ghost-btn got-it-btn';
+  btn.textContent = 'Got it';
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    markBottleGot(bottleName);
+  });
+  return btn;
+}
+
+function renderOneAwayRow(group) {
+  const row = document.createElement('div');
+  row.className = 'one-away-row';
+
+  const details = document.createElement('details');
+  details.className = 'one-away-details';
+  const summary = document.createElement('summary');
+
+  const bottleName = document.createElement('span');
+  bottleName.className = 'bottle-name';
+  bottleName.textContent = group.label;
+  summary.appendChild(bottleName);
+
+  const badge = document.createElement('span');
+  badge.className = 'unlocks-badge';
+  badge.textContent = `unlocks ${group.cocktails.length}`;
+  summary.appendChild(badge);
+
+  const names = document.createElement('span');
+  names.className = 'one-away-names';
+  names.textContent = group.cocktails.map(c => c.name).join(', ');
+  summary.appendChild(names);
+
+  details.appendChild(summary);
+
+  const body = document.createElement('div');
+  body.className = 'one-away-body card-grid';
+  for (const c of group.cocktails) {
+    body.appendChild(renderCard(c, state.unit, {
+      showAvailability: false,
+      missingHighlightKey: group.key,
+      missingBottleLabel: group.label,
+    }));
+  }
+  details.appendChild(body);
+  row.appendChild(details);
+  row.appendChild(makeGotItButton(group.name));
+  return row;
+}
+
+function renderUnlocksOneItem(group) {
+  const item = document.createElement('div');
+  item.className = 'unlocks-one-item';
+
+  const text = document.createElement('span');
+  text.className = 'unlocks-one-text';
+  const bottleSpan = document.createElement('span');
+  bottleSpan.className = 'bottle-name';
+  bottleSpan.textContent = group.label;
+  text.appendChild(bottleSpan);
+  text.appendChild(document.createTextNode(' → '));
+  const cocktailSpan = document.createElement('span');
+  cocktailSpan.className = 'unlocks-one-cocktail';
+  cocktailSpan.textContent = group.cocktails[0].name;
+  text.appendChild(cocktailSpan);
+  item.appendChild(text);
+  item.appendChild(makeGotItButton(group.name));
+  return item;
+}
+
+function renderOneBottleAway() {
+  const groups = collectOneBottleAway();
+  const emptyEl = document.getElementById('one-away-empty');
+  const rowsEl = document.getElementById('one-away-rows');
+  const unlocksBlock = document.getElementById('unlocks-one-block');
+  const unlocksGrid = document.getElementById('unlocks-one-grid');
+  rowsEl.innerHTML = '';
+  unlocksGrid.innerHTML = '';
+
+  if (groups.length === 0) {
+    emptyEl.hidden = false;
+    rowsEl.hidden = true;
+    unlocksBlock.hidden = true;
+    return;
+  }
+  emptyEl.hidden = true;
+  rowsEl.hidden = false;
+
+  const multi = groups.filter(g => g.cocktails.length > 1);
+  const single = groups.filter(g => g.cocktails.length === 1);
+  for (const g of multi) rowsEl.appendChild(renderOneAwayRow(g));
+
+  if (single.length > 0) {
+    unlocksBlock.hidden = false;
+    for (const g of single) unlocksGrid.appendChild(renderUnlocksOneItem(g));
+  } else {
+    unlocksBlock.hidden = true;
+  }
+}
+
+// Every unticked bottle that's the main ingredient of at least one
+// uncovered (non-optional) slot somewhere — the candidate pool for
+// "best single/pair bottle to buy next".
+function collectCandidateBottles() {
+  const seen = new Map(); // normalized name -> original-cased name
+  for (const c of state.cocktails) {
+    for (const slot of missingBaseIngredients(c)) {
+      const key = normalize(slot.name);
+      if (!state.shelf[key] && !seen.has(key)) seen.set(key, slot.name);
+    }
+  }
+  return Array.from(seen.entries()).map(([key, name]) => ({ key, name }));
+}
+
+function bestSingleBottle(candidates) {
+  let best = null;
+  for (const cand of candidates) {
+    const count = countNewlyMakeableIfTicked([cand.key]);
+    if (!best || count > best.count || (count === best.count && cand.name.localeCompare(best.name) < 0)) {
+      best = { name: cand.name, count };
+    }
+  }
+  return best;
+}
+
+// Brute force over every pair — fine at this collection size. Ties break
+// alphabetically by the pair's own combined label.
+function bestPairBottles(candidates) {
+  let best = null;
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const a = candidates[i], b = candidates[j];
+      const count = countNewlyMakeableIfTicked([a.key, b.key]);
+      const names = [a.name, b.name].sort((x, y) => x.localeCompare(y));
+      const label = names.join(' + ');
+      if (!best || count > best.count || (count === best.count && label.localeCompare(best.label) < 0)) {
+        best = { names, label, count };
+      }
+    }
+  }
+  return best;
+}
+
+function renderBestPair() {
+  const el = document.getElementById('best-pair-line');
+  const candidates = collectCandidateBottles();
+  const single = bestSingleBottle(candidates);
+  const pair = candidates.length >= 2 ? bestPairBottles(candidates) : null;
+
+  if (!pair || !single || pair.count <= single.count) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  // Clicking this to open the cocktails-unlocked overlay is wired in a
+  // follow-up commit (the bottle overlay); plain text for now.
+  el.textContent = `Best two bottles to buy next: ${pair.label} → ${pair.count} cocktails`;
+  el.hidden = false;
+}
+
+// Every shelf ingredient not currently ticked, ranked by how many
+// cocktails use it as a slot's *main* ingredient (never just as an
+// alternative) — see collectMostUsedMissing's own comments for the
+// substitute-vs-straight-away distinction.
+function collectMostUsedMissing() {
+  const stats = new Map(); // key -> { name, cocktails: [] }
+  for (const c of state.cocktails) {
+    for (const slot of shelfSlots(c)) {
+      const key = normalize(slot.name);
+      if (state.shelf[key]) continue; // only bottles you don't have
+      if (!stats.has(key)) stats.set(key, { key, name: slot.name, cocktails: [] });
+      stats.get(key).cocktails.push(c);
+    }
+  }
+  const list = Array.from(stats.values()).map(s => ({
+    key: s.key,
+    name: s.name,
+    n: s.cocktails.length,
+    // How many of these would newly become makeable from ticking just
+    // this one bottle, versus how many already are (via a substitute
+    // alternative) despite this exact bottle being unticked.
+    m: countNewlyMakeableIfTicked([s.key]),
+    substituteCount: s.cocktails.filter(isMakeable).length,
+  }));
+  list.sort((a, b) => b.n - a.n || b.m - a.m || a.name.localeCompare(b.name));
+  return list;
+}
+
+function renderMostUsedRow(item) {
+  const row = document.createElement('div');
+  row.className = 'most-used-row';
+
+  const text = document.createElement('span');
+  text.className = 'most-used-text';
+  const bottleSpan = document.createElement('span');
+  bottleSpan.className = 'bottle-name';
+  bottleSpan.textContent = item.name;
+  text.appendChild(bottleSpan);
+  let rest = ` · in ${item.n} ${item.n === 1 ? 'cocktail' : 'cocktails'} · ${item.m} makeable straight away`;
+  if (item.substituteCount > 0) {
+    rest += ` · ${item.substituteCount} you're making with a substitute`;
+  }
+  text.appendChild(document.createTextNode(rest));
+  row.appendChild(text);
+  row.appendChild(makeGotItButton(item.name));
+  return row;
+}
+
+function renderMostUsed() {
+  const section = document.getElementById('most-used-section');
+  const rowsEl = document.getElementById('most-used-rows');
+  const showAllBtn = document.getElementById('most-used-show-all');
+  const list = collectMostUsedMissing();
+  rowsEl.innerHTML = '';
+
+  if (list.length === 0) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+
+  const showAll = section.dataset.showAll === 'true';
+  const visible = showAll ? list : list.slice(0, 10);
+  for (const item of visible) rowsEl.appendChild(renderMostUsedRow(item));
+
+  if (list.length > 10) {
+    showAllBtn.hidden = false;
+    showAllBtn.textContent = showAll ? 'Show fewer' : 'Show all';
+  } else {
+    showAllBtn.hidden = true;
+  }
+}
+
+function renderNextBottles() {
+  const notMakeable = state.cocktails.filter(c => !isMakeable(c));
+  const allMakeableEmpty = document.getElementById('next-all-makeable-empty');
+  const sectionsWrap = document.getElementById('next-bottles-sections');
+
+  if (notMakeable.length === 0) {
+    allMakeableEmpty.hidden = false;
+    sectionsWrap.hidden = true;
+    return;
+  }
+  allMakeableEmpty.hidden = true;
+  sectionsWrap.hidden = false;
+
+  renderOneBottleAway();
+  renderBestPair();
+  renderMostUsed();
 }
 
 /* ---------------------------------------------------------
@@ -1586,11 +2101,26 @@ function switchView(viewName) {
 
   if (viewName === 'browse') renderBrowse();
   if (viewName === 'shelf') { renderShelfManager(); renderShelf(); }
+  if (viewName === 'next') renderNextBottles();
 }
 
 function wireNav() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+  document.getElementById('next-bottles-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('next');
+  });
+  document.getElementById('most-used-show-all').addEventListener('click', () => {
+    const section = document.getElementById('most-used-section');
+    section.dataset.showAll = section.dataset.showAll === 'true' ? 'false' : 'true';
+    renderMostUsed();
+  });
+  document.getElementById('toast-undo-btn').addEventListener('click', () => {
+    const handler = toastUndoHandler;
+    hideToast();
+    if (handler) handler();
   });
 }
 
