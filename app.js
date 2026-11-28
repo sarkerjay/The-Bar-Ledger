@@ -958,7 +958,10 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
    Rendering: cocktail card
 --------------------------------------------------------- */
 function renderCard(cocktail, unitMode, opts) {
-  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey } = opts;
+  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys } = opts;
+  // Either a single key (one-away rows) or several (the best-pair row,
+  // where a card might still need one or both of the pair's bottles).
+  const highlightKeys = missingHighlightKeys || (missingHighlightKey ? [missingHighlightKey] : []);
   const card = document.createElement('article');
   card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable');
   const tabLabel = primaryTabLabel(cocktail);
@@ -1077,7 +1080,7 @@ function renderCard(cocktail, unitMode, opts) {
   for (const line of buildIngredientLines(cocktail, unitMode)) {
     const li = document.createElement('li');
     if (line.isRatio) li.className = 'ratio-line';
-    if (missingHighlightKey && line.keys && line.keys.includes(missingHighlightKey)) {
+    if (line.keys && highlightKeys.some(k => line.keys.includes(k))) {
       li.className = (li.className ? li.className + ' ' : '') + 'ingredient-missing';
     }
     li.appendChild(document.createTextNode(line.text));
@@ -1383,54 +1386,6 @@ function openBottleModal(key, label) {
   activeBottleModal = true;
   document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
   renderBottleOverlayContent(key, label);
-  document.getElementById('bottle-modal-overlay').hidden = false;
-  document.body.classList.add('modal-open');
-}
-
-function renderBottleModalContent(title, cocktails) {
-  const slot = document.getElementById('bottle-modal-slot');
-  slot.innerHTML = '';
-  const heading = document.createElement('h2');
-  heading.className = 'bottle-modal-heading';
-  heading.textContent = title;
-  slot.appendChild(heading);
-
-  if (cocktails.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'bottle-modal-empty';
-    empty.textContent = "No cocktails use this bottle yet.";
-    slot.appendChild(empty);
-    return;
-  }
-
-  const list = document.createElement('div');
-  list.className = 'bottle-modal-list';
-  for (const c of cocktails) {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'bottle-modal-row';
-    const name = document.createElement('span');
-    name.className = 'bottle-modal-cocktail-name';
-    name.textContent = c.name;
-    row.appendChild(name);
-    const makeable = isMakeable(c);
-    const status = document.createElement('span');
-    status.className = 'bottle-modal-status ' + (makeable ? 'is-makeable' : 'is-missing');
-    status.textContent = makeable ? 'Makeable' : 'Missing';
-    row.appendChild(status);
-    row.addEventListener('click', () => {
-      closeBottleModal();
-      openCocktailModal(c, { showAvailability: false });
-    });
-    list.appendChild(row);
-  }
-  slot.appendChild(list);
-}
-
-function openBottleListModal(title, cocktails) {
-  activeBottleModal = true;
-  document.getElementById('bottle-modal-dialog').classList.remove('is-card-view');
-  renderBottleModalContent(title, cocktails);
   document.getElementById('bottle-modal-overlay').hidden = false;
   document.body.classList.add('modal-open');
 }
@@ -2138,19 +2093,65 @@ function bestPairBottles(candidates) {
   return best;
 }
 
+// Styled and structured exactly like a one-away row (expandable, same
+// summary layout), but for the pair of bottles that together unlock more
+// than any single bottle would alone. No "Got it" button of its own —
+// each bottle name opens its own overlay, same as everywhere else, and
+// is ticked from there or from its own one-away/most-used row.
+function renderBestPairRow(pair) {
+  const row = document.createElement('div');
+  row.className = 'one-away-row best-pair-row';
+
+  const details = document.createElement('details');
+  details.className = 'one-away-details';
+  const summary = document.createElement('summary');
+
+  const label = document.createElement('span');
+  label.className = 'best-pair-label';
+  label.textContent = 'Best two bottles to buy next';
+  summary.appendChild(label);
+
+  pair.names.forEach((name, i) => {
+    if (i > 0) {
+      const plus = document.createElement('span');
+      plus.className = 'best-pair-plus';
+      plus.textContent = '+';
+      summary.appendChild(plus);
+    }
+    summary.appendChild(makeBottleNameButton(name, normalize(name)));
+  });
+
+  const badge = document.createElement('span');
+  badge.className = 'unlocks-badge';
+  badge.textContent = `unlocks ${pair.cocktails.length}`;
+  summary.appendChild(badge);
+
+  details.appendChild(summary);
+
+  const body = document.createElement('div');
+  body.className = 'one-away-body card-grid';
+  for (const c of pair.cocktails) {
+    const stillMissing = missingBaseIngredients(c).filter(s => pair.keys.includes(normalize(s.name)));
+    body.appendChild(renderCard(c, state.unit, {
+      showAvailability: false,
+      missingHighlightKeys: stillMissing.map(s => normalize(s.name)),
+      missingBottleLabel: joinWithAnd(stillMissing.map(s => s.name)),
+    }));
+  }
+  details.appendChild(body);
+  row.appendChild(details);
+  return row;
+}
+
 function renderBestPairFromSnapshot(pair) {
-  const el = document.getElementById('best-pair-line');
+  const container = document.getElementById('best-pair-row-container');
+  container.innerHTML = '';
   if (!pair) {
-    el.hidden = true;
-    el.textContent = '';
-    el.onclick = null;
+    container.hidden = true;
     return;
   }
-  el.textContent = `Best two bottles to buy next: ${pair.label} → ${pair.count} cocktails`;
-  el.hidden = false;
-  el.onclick = () => {
-    openBottleListModal(`Unlocked by ${pair.label}`, cocktailsNewlyMakeableIfTicked(pair.keys));
-  };
+  container.hidden = false;
+  container.appendChild(renderBestPairRow(pair));
 }
 
 // Every shelf ingredient not currently ticked, ranked by how many
@@ -2253,6 +2254,7 @@ function computeNextBottlesSnapshot() {
   const single = bestSingleBottle(candidates);
   const pairRaw = candidates.length >= 2 ? bestPairBottles(candidates) : null;
   const pair = (pairRaw && single && pairRaw.count > single.count) ? pairRaw : null;
+  if (pair) pair.cocktails = cocktailsNewlyMakeableIfTicked(pair.keys).sort(compareCocktails);
   const mostUsed = collectMostUsedMissing();
 
   return { allMakeable: false, groups, pair, mostUsed };
