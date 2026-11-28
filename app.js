@@ -493,18 +493,16 @@ function collectOneBottleAway() {
 // (already-normalized) name in namesToTick were ticked on the shelf, on top
 // of what's already there — never mutates state.shelf, just simulates
 // against a Set overlay. Used for the "best single/pair bottle" math.
-function countNewlyMakeableIfTicked(namesToTick) {
+function cocktailsNewlyMakeableIfTicked(namesToTick) {
   const extra = namesToTick instanceof Set ? namesToTick : new Set(namesToTick);
   const wouldBeCovered = (slot) => ingredientNames(slot).some(n => {
     const k = normalize(n);
     return state.shelf[k] || extra.has(k);
   });
-  let count = 0;
-  for (const c of state.cocktails) {
-    if (isMakeable(c)) continue;
-    if (shelfSlots(c).every(wouldBeCovered)) count++;
-  }
-  return count;
+  return state.cocktails.filter(c => !isMakeable(c) && shelfSlots(c).every(wouldBeCovered));
+}
+function countNewlyMakeableIfTicked(namesToTick) {
+  return cocktailsNewlyMakeableIfTicked(namesToTick).length;
 }
 
 function categoryKey(label) {
@@ -1235,6 +1233,107 @@ function wireModal() {
 }
 
 /* ---------------------------------------------------------
+   Bottle overlay — lists the cocktails behind a bottle name (Next
+   Bottles) or behind a "best pair" of bottles, each marked makeable or
+   missing; clicking one opens its normal zoom view (above). Same modal
+   chrome/behavior as the cocktail zoom, just different content.
+--------------------------------------------------------- */
+let activeBottleModal = false;
+
+function cocktailsUsingBottle(key) {
+  return state.cocktails
+    .filter(c => getBaseIngredients(c).some(slot => ingredientNames(slot).some(n => normalize(n) === key)))
+    .sort(compareCocktails);
+}
+
+function renderBottleModalContent(title, cocktails) {
+  const slot = document.getElementById('bottle-modal-slot');
+  slot.innerHTML = '';
+  const heading = document.createElement('h2');
+  heading.className = 'bottle-modal-heading';
+  heading.textContent = title;
+  slot.appendChild(heading);
+
+  if (cocktails.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'bottle-modal-empty';
+    empty.textContent = "No cocktails use this bottle yet.";
+    slot.appendChild(empty);
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'bottle-modal-list';
+  for (const c of cocktails) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'bottle-modal-row';
+    const name = document.createElement('span');
+    name.className = 'bottle-modal-cocktail-name';
+    name.textContent = c.name;
+    row.appendChild(name);
+    const makeable = isMakeable(c);
+    const status = document.createElement('span');
+    status.className = 'bottle-modal-status ' + (makeable ? 'is-makeable' : 'is-missing');
+    status.textContent = makeable ? 'Makeable' : 'Missing';
+    row.appendChild(status);
+    row.addEventListener('click', () => {
+      closeBottleModal();
+      openCocktailModal(c, { showAvailability: false });
+    });
+    list.appendChild(row);
+  }
+  slot.appendChild(list);
+}
+
+function openBottleListModal(title, cocktails) {
+  activeBottleModal = true;
+  renderBottleModalContent(title, cocktails);
+  document.getElementById('bottle-modal-overlay').hidden = false;
+  document.body.classList.add('modal-open');
+}
+
+function openBottleModal(key, label) {
+  openBottleListModal(label, cocktailsUsingBottle(key));
+}
+
+function closeBottleModal() {
+  if (!activeBottleModal) return;
+  activeBottleModal = false;
+  document.getElementById('bottle-modal-overlay').hidden = true;
+  document.getElementById('bottle-modal-slot').innerHTML = '';
+  document.body.classList.remove('modal-open');
+}
+
+function wireBottleModal() {
+  const overlay = document.getElementById('bottle-modal-overlay');
+  document.getElementById('bottle-modal-close-btn').addEventListener('click', closeBottleModal);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeBottleModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activeBottleModal) closeBottleModal();
+  });
+}
+
+// A bottle name as it appears throughout Next Bottles, clickable to open
+// the overlay above. preventDefault/stopPropagation because this often
+// sits inside a <summary> (one-away row), whose native click would
+// otherwise also toggle the row open/closed.
+function makeBottleNameButton(label, key) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'bottle-name bottle-name-link';
+  btn.textContent = label;
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBottleModal(key, label);
+  });
+  return btn;
+}
+
+/* ---------------------------------------------------------
    Rendering: Browse view
 --------------------------------------------------------- */
 // Zero results while a search is active gets its own message + a "Clear
@@ -1784,10 +1883,7 @@ function renderOneAwayRow(group) {
   details.className = 'one-away-details';
   const summary = document.createElement('summary');
 
-  const bottleName = document.createElement('span');
-  bottleName.className = 'bottle-name';
-  bottleName.textContent = group.label;
-  summary.appendChild(bottleName);
+  summary.appendChild(makeBottleNameButton(group.label, group.key));
 
   const badge = document.createElement('span');
   badge.className = 'unlocks-badge';
@@ -1822,10 +1918,7 @@ function renderUnlocksOneItem(group) {
 
   const text = document.createElement('span');
   text.className = 'unlocks-one-text';
-  const bottleSpan = document.createElement('span');
-  bottleSpan.className = 'bottle-name';
-  bottleSpan.textContent = group.label;
-  text.appendChild(bottleSpan);
+  text.appendChild(makeBottleNameButton(group.label, group.key));
   text.appendChild(document.createTextNode(' → '));
   const cocktailSpan = document.createElement('span');
   cocktailSpan.className = 'unlocks-one-cocktail';
@@ -1902,7 +1995,7 @@ function bestPairBottles(candidates) {
       const names = [a.name, b.name].sort((x, y) => x.localeCompare(y));
       const label = names.join(' + ');
       if (!best || count > best.count || (count === best.count && label.localeCompare(best.label) < 0)) {
-        best = { names, label, count };
+        best = { names, keys: [a.key, b.key], label, count };
       }
     }
   }
@@ -1918,12 +2011,14 @@ function renderBestPair() {
   if (!pair || !single || pair.count <= single.count) {
     el.hidden = true;
     el.textContent = '';
+    el.onclick = null;
     return;
   }
-  // Clicking this to open the cocktails-unlocked overlay is wired in a
-  // follow-up commit (the bottle overlay); plain text for now.
   el.textContent = `Best two bottles to buy next: ${pair.label} → ${pair.count} cocktails`;
   el.hidden = false;
+  el.onclick = () => {
+    openBottleListModal(`Unlocked by ${pair.label}`, cocktailsNewlyMakeableIfTicked(pair.keys));
+  };
 }
 
 // Every shelf ingredient not currently ticked, ranked by how many
@@ -1960,10 +2055,7 @@ function renderMostUsedRow(item) {
 
   const text = document.createElement('span');
   text.className = 'most-used-text';
-  const bottleSpan = document.createElement('span');
-  bottleSpan.className = 'bottle-name';
-  bottleSpan.textContent = item.name;
-  text.appendChild(bottleSpan);
+  text.appendChild(makeBottleNameButton(item.name, item.key));
   let rest = ` · in ${item.n} ${item.n === 1 ? 'cocktail' : 'cocktails'} · ${item.m} makeable straight away`;
   if (item.substituteCount > 0) {
     rest += ` · ${item.substituteCount} you're making with a substitute`;
@@ -2603,6 +2695,7 @@ async function init() {
   wireMadeFilterToggles();
   wireSearchInputs();
   wireModal();
+  wireBottleModal();
   populateGlassSelect();
   wireGlassField();
   wireAddForm();

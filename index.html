@@ -112,7 +112,7 @@
             </div>
           </section>
 
-          <p class="best-pair-line" id="best-pair-line" hidden></p>
+          <button type="button" class="best-pair-line" id="best-pair-line" hidden></button>
 
           <section class="next-section" id="most-used-section" hidden>
             <h3>Most used bottles you don't have</h3>
@@ -186,6 +186,13 @@
     <div class="modal-dialog" id="cocktail-modal-dialog" role="dialog" aria-modal="true" aria-label="Cocktail detail">
       <button type="button" class="modal-close-btn" id="modal-close-btn" aria-label="Close">&times;</button>
       <div id="modal-card-slot"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="bottle-modal-overlay" hidden>
+    <div class="modal-dialog bottle-modal-dialog" id="bottle-modal-dialog" role="dialog" aria-modal="true" aria-label="Cocktails using this bottle">
+      <button type="button" class="modal-close-btn" id="bottle-modal-close-btn" aria-label="Close">&times;</button>
+      <div id="bottle-modal-slot"></div>
     </div>
   </div>
 
