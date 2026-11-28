@@ -429,18 +429,82 @@ function ingredientDisplayName(ingredient) {
   return `${ingredient.name} (or ${alts.join(', ')})`;
 }
 
-// A slot counts as stocked if the primary name OR any alternative is on
-// the shelf — you only need one of them. An optional slot never counts as
-// missing at all — it's skipped outright, alternatives included, since
-// skipping it is always an option regardless of what's on the shelf.
+// A "shelf slot" is a base ingredient that isn't optional — the one unit
+// every makeable check, count and Next Bottles list works against, so the
+// numbers everywhere can never disagree with each other. Optional
+// ingredients are ignored here and nowhere else needs to re-derive that.
+function shelfSlots(cocktail) {
+  return getBaseIngredients(cocktail).filter(i => !i.optional);
+}
+
+// A slot counts as covered if its primary name OR any alternative is on
+// the shelf — you only need one of them.
+function isSlotCovered(slot) {
+  return ingredientNames(slot).some(n => state.shelf[normalize(n)]);
+}
+
 function missingBaseIngredients(cocktail) {
-  return getBaseIngredients(cocktail).filter(i => !i.optional && !ingredientNames(i).some(n => state.shelf[normalize(n)]));
+  return shelfSlots(cocktail).filter(slot => !isSlotCovered(slot));
 }
 
 function isMakeable(cocktail) {
   const bases = getBaseIngredients(cocktail);
   if (bases.length === 0) return true; // nothing tagged to check against
   return missingBaseIngredients(cocktail).length === 0;
+}
+
+// The single slot standing between this cocktail and makeable, or null if
+// it's already makeable or still missing more than one thing.
+function oneBottleAwaySlot(cocktail) {
+  const missing = missingBaseIngredients(cocktail);
+  return missing.length === 1 ? missing[0] : null;
+}
+
+// Every one-bottle-away cocktail, grouped by the "bottle" you'd need to
+// buy — the main ingredient name of its single missing slot. The same
+// bottle never appears twice even if different cocktails' slots list
+// slightly different alternatives: the label is the union of every
+// alternative seen for that main name. Sorted by how many cocktails it
+// unlocks (highest first), then alphabetically.
+function collectOneBottleAway() {
+  const groups = new Map(); // normalized main name -> { name, alternatives: Set, cocktails: [] }
+  for (const c of state.cocktails) {
+    const slot = oneBottleAwaySlot(c);
+    if (!slot) continue;
+    const key = normalize(slot.name);
+    if (!groups.has(key)) groups.set(key, { key, name: slot.name, alternatives: new Set(), cocktails: [] });
+    const g = groups.get(key);
+    for (const alt of (slot.alternatives || [])) {
+      if (alt.name) g.alternatives.add(alt.name);
+    }
+    g.cocktails.push(c);
+  }
+  const list = Array.from(groups.values()).map(g => ({
+    key: g.key,
+    name: g.name,
+    label: g.name + Array.from(g.alternatives).map(a => ` or ${a}`).join(''),
+    cocktails: g.cocktails.slice().sort(compareCocktails),
+  }));
+  list.sort((a, b) => b.cocktails.length - a.cocktails.length || a.name.localeCompare(b.name));
+  return list;
+}
+
+// How many currently-not-makeable cocktails would become makeable if every
+// (already-normalized) name in namesToTick were ticked on the shelf, on top
+// of what's already there — never mutates state.shelf, just simulates
+// against a Set overlay. Used for the "best single/pair bottle" math.
+function countNewlyMakeableIfTicked(namesToTick) {
+  const extra = namesToTick instanceof Set ? namesToTick : new Set(namesToTick);
+  const wouldBeCovered = (slot) => ingredientNames(slot).some(n => {
+    const k = normalize(n);
+    return state.shelf[k] || extra.has(k);
+  });
+  let count = 0;
+  for (const c of state.cocktails) {
+    if (isMakeable(c)) continue;
+    if (shelfSlots(c).every(wouldBeCovered)) count++;
+  }
+  return count;
 }
 
 function categoryKey(label) {
