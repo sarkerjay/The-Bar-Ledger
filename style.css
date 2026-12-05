@@ -1251,6 +1251,60 @@ body.modal-open { overflow: hidden; }
   font-size: 0.88rem;
 }
 
+.quiz-traits-section {
+  margin: 20px 0 16px;
+  padding: 0 14px;
+  background: var(--paper-dim);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius);
+}
+.quiz-traits-section summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 700;
+  font-size: 0.9rem;
+  list-style: none;
+}
+.quiz-traits-section summary em { font-weight: 400; opacity: 0.65; font-size: 0.82rem; }
+.quiz-traits-section summary::-webkit-details-marker { display: none; }
+
+.quiz-trait-row { margin-bottom: 14px; }
+.quiz-trait-row:last-child { margin-bottom: 14px; }
+.quiz-trait-label-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.quiz-trait-label { font-size: 0.82rem; font-weight: 700; }
+.quiz-trait-reset-link {
+  background: none;
+  border: none;
+  color: var(--burgundy);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+.quiz-trait-row select {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+.quiz-trait-checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.85rem;
+}
+.quiz-trait-checkboxes label { display: inline-flex; align-items: center; gap: 4px; }
+
 /* ---------------------------------------------------------
    Next Bottles view
 --------------------------------------------------------- */
@@ -1480,6 +1534,128 @@ body.modal-open { overflow: hidden; }
   font-size: 0.82rem;
   color: var(--paper-dim);
 }
+
+/* ---------------------------------------------------------
+   Drink quiz view ("What should I drink?")
+--------------------------------------------------------- */
+.quiz-view { max-width: 640px; }
+
+.quiz-screen { display: flex; flex-direction: column; gap: 18px; }
+
+.quiz-heading {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+
+.quiz-intro-text, .quiz-reason-line { color: var(--paper-dim); margin: 0; }
+.quiz-reason-line { font-style: italic; }
+
+.quiz-progress {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--paper-dim);
+  margin: 0;
+}
+
+.quiz-availability-toggle {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.availability-toggle-btn {
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  color: var(--paper-dim);
+  padding: 12px 18px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  min-height: 44px;
+}
+.availability-toggle-btn.is-active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.quiz-start-btn { align-self: flex-start; }
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quiz-option-btn {
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  color: var(--paper);
+  padding: 14px 18px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-align: left;
+  min-height: 44px;
+}
+.quiz-option-btn:hover, .quiz-option-btn:focus-visible {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.quiz-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.quiz-fallback-note {
+  color: var(--gold-bright);
+  font-style: italic;
+  margin: 0;
+}
+
+.quiz-result-card { margin: 4px 0; }
+
+.quiz-result-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.quiz-trait-correction {
+  margin-top: 4px;
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  padding: 0 14px;
+}
+.quiz-trait-correction summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  list-style: none;
+}
+.quiz-trait-correction summary::-webkit-details-marker { display: none; }
+.quiz-trait-correction .quiz-trait-row select {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.85rem;
+}
+.quiz-trait-correction .quiz-trait-fields { padding-bottom: 14px; }
+.quiz-trait-status { font-size: 0.78rem; color: var(--paper-dim); min-height: 1.1em; margin: 0 0 14px; }
 
 /* ---------------------------------------------------------
    Responsive

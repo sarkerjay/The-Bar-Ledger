@@ -15,6 +15,7 @@ create table if not exists cocktails (
   is_made boolean not null default false,
   variant_of text references cocktails(id) on delete set null,
   variant_note text default '',
+  trait_overrides jsonb,
   created_at timestamptz default now()
 );
 
@@ -31,6 +32,13 @@ create table if not exists cocktails (
 -- turning them into standalone cocktails):
 --   alter table cocktails add column variant_of text references cocktails(id) on delete set null;
 --   alter table cocktails add column variant_note text default '';
+
+-- Same for `trait_overrides` (added for the "What should I drink?" quiz —
+-- per-recipe manual corrections to the traits the quiz guesses from the
+-- ingredients list; any subset of {base_spirit, flavour, strength, serve,
+-- effort}, a key present replaces the guessed value, a missing key keeps
+-- it. Left null, every trait is just guessed fresh each time):
+--   alter table cocktails add column trait_overrides jsonb;
 
 create table if not exists shelf (
   key text primary key,

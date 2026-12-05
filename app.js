@@ -160,6 +160,7 @@ function rowToCocktail(row) {
     isMade: !!row.is_made,
     variantOf: row.variant_of || null,
     variantNote: row.variant_note || '',
+    traitOverrides: row.trait_overrides || {},
   };
 }
 function cocktailToRow(cocktail) {
@@ -176,6 +177,7 @@ function cocktailToRow(cocktail) {
     is_made: !!cocktail.isMade,
     variant_of: cocktail.variantOf || null,
     variant_note: cocktail.variantNote || '',
+    trait_overrides: cocktail.traitOverrides || {},
   };
 }
 
@@ -2392,6 +2394,7 @@ function switchView(viewName) {
   if (viewName === 'browse') renderBrowse();
   if (viewName === 'shelf') { renderShelfManager(); renderShelf(); }
   if (viewName === 'next') renderNextBottles();
+  if (viewName === 'quiz') renderQuiz();
 }
 
 function wireNav() {
@@ -2833,6 +2836,7 @@ function startEdit(cocktail) {
     document.getElementById('field-variant-note').value = cocktail.variantNote || '';
   }
   updateVariantOfHint();
+  resetQuizTraitsForm(cocktail.traitOverrides);
 
   setFormMode('edit', cocktail);
   document.getElementById('form-status').textContent = '';
@@ -2845,6 +2849,7 @@ function cancelEdit() {
   resetIngredientRows();
   resetGlassField();
   resetVariantFields();
+  resetQuizTraitsForm();
   updateVariantOfDatalist();
   setFormMode('add');
   document.getElementById('form-status').textContent = '';
@@ -2974,7 +2979,8 @@ function wireAddForm() {
       }
     }
 
-    const cocktailData = { name, glassType, glassCustom, ingredients, instructions, garnish, notes, variantOf, variantNote };
+    const traitOverrides = getFormTraitOverrides();
+    const cocktailData = { name, glassType, glassCustom, ingredients, instructions, garnish, notes, variantOf, variantNote, traitOverrides };
     const submitBtn = document.getElementById('form-submit-btn');
     submitBtn.disabled = true;
     statusEl.style.color = '#5b4d2e';
@@ -3021,6 +3027,7 @@ function wireAddForm() {
       resetIngredientRows();
       resetGlassField();
       resetVariantFields();
+      resetQuizTraitsForm();
     }
 
     updateCategoryDatalist();
@@ -3187,6 +3194,7 @@ async function init() {
   wireExportImport();
   resetIngredientRows();
   resetGlassField();
+  wireQuiz();
   await loadState();
   updateCategoryDatalist();
   updateIngredientDatalist();

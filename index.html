@@ -18,6 +18,7 @@
       <button class="nav-btn is-active" data-view="browse" role="tab" aria-selected="true">Browse</button>
       <button class="nav-btn" data-view="shelf" role="tab" aria-selected="false">My Shelf</button>
       <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles</button>
+      <button class="nav-btn" data-view="quiz" role="tab" aria-selected="false">What should I drink?</button>
       <button class="nav-btn" data-view="add" role="tab" aria-selected="false">Add Cocktail</button>
     </nav>
     <div class="header-actions">
@@ -129,6 +130,13 @@
       </div>
     </section>
 
+    <!-- Drink Quiz View -->
+    <section id="view-quiz" class="view" aria-labelledby="nav-quiz">
+      <div class="view-content quiz-view">
+        <div id="quiz-slot"></div>
+      </div>
+    </section>
+
     <!-- Add Cocktail View -->
     <section id="view-add" class="view" aria-labelledby="nav-add">
       <form id="add-form" class="add-form">
@@ -183,6 +191,11 @@
           <p class="field-hint" id="variant-changes-preview"></p>
         </label>
 
+        <details class="quiz-traits-section">
+          <summary>Quiz traits <em>(used by "What should I drink?")</em></summary>
+          <div id="quiz-traits-fields"></div>
+        </details>
+
         <datalist id="category-datalist"></datalist>
         <datalist id="ingredient-datalist"></datalist>
         <datalist id="variant-of-datalist"></datalist>
@@ -214,5 +227,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <script src="quiz.js"></script>
 </body>
 </html>
