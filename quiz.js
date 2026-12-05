@@ -207,6 +207,14 @@ function quizSpiritOptions() {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+// Whether at least one cocktail in the collection has no hard spirit at
+// all (fortified wine, liqueur, bitters, ...) — "Other base" isn't an
+// on-shelf ingredient category, so it's offered whenever such a recipe
+// exists at all, rather than gated on shelf stock like the others.
+function quizHasOtherBaseOption() {
+  return state.cocktails.some(c => effectiveTraits(c).base_spirit === QUIZ_OTHER_BASE);
+}
+
 // Availability filter only — toggle on keeps makeable recipes, toggle
 // off also keeps ones exactly one bottle away. Everything else (spirit,
 // flavour, ...) only scores or narrows from here, per the spec.
@@ -362,6 +370,9 @@ function renderQuizQuestionScreen(slot, screenIndex) {
     const spirits = quizSpiritOptions();
     for (const s of spirits) {
       optionsWrap.appendChild(quizOptionButton(s.label, () => answerAndAdvance('spirit', s.label)));
+    }
+    if (quizHasOtherBaseOption()) {
+      optionsWrap.appendChild(quizOptionButton('Something else (no hard spirit)', () => answerAndAdvance('spirit', QUIZ_OTHER_BASE)));
     }
     optionsWrap.appendChild(quizOptionButton('Surprise me', () => answerAndAdvance('spirit', null)));
   } else {
