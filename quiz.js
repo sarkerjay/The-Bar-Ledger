@@ -24,9 +24,16 @@ const QUIZ_SPIRIT_LABELS = {
 const QUIZ_OTHER_BASE = 'Other base';
 
 const QUIZ_FLAVOURS = ['Sweet', 'Sour', 'Bitter', 'Herbal', 'Smoky'];
-const QUIZ_STRENGTHS = ['Boozy', 'Light'];
+const QUIZ_STRENGTHS = ['Boozy', 'Light']; // trait values only — see QUIZ_BALANCED for the question's third answer
 const QUIZ_SERVES = ['Up', 'On the rocks', 'Tall and fizzy'];
 const QUIZ_EFFORTS = ['Quick build', 'Happy to shake'];
+
+// "Balanced" is a real, selectable answer to "How strong?" (not just
+// reachable via "Surprise me") — it scores a cocktail whose own strength
+// trait is neutral (a sour with no long mixer), rather than contributing
+// nothing like "Surprise me" does.
+const QUIZ_BALANCED = 'Balanced';
+const QUIZ_STRENGTH_QUESTION_OPTIONS = ['Boozy', QUIZ_BALANCED, 'Light'];
 
 // Starting-point scoring weights — kept in one place so they're easy to
 // tune without hunting through the scoring function.
@@ -207,6 +214,14 @@ function quizSpiritOptions() {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+// Whether at least one cocktail in the collection has no hard spirit at
+// all (fortified wine, liqueur, bitters, ...) — "Other base" isn't an
+// on-shelf ingredient category, so it's offered whenever such a recipe
+// exists at all, rather than gated on shelf stock like the others.
+function quizHasOtherBaseOption() {
+  return state.cocktails.some(c => effectiveTraits(c).base_spirit === QUIZ_OTHER_BASE);
+}
+
 // Availability filter only — toggle on keeps makeable recipes, toggle
 // off also keeps ones exactly one bottle away. Everything else (spirit,
 // flavour, ...) only scores or narrows from here, per the spec.
@@ -221,7 +236,10 @@ function quizScore(entry, answers) {
   const traits = effectiveTraits(entry.cocktail);
   let score = 0;
   if (answers.flavour && (traits.flavour || []).includes(answers.flavour)) score += QUIZ_WEIGHTS.flavour;
-  if (answers.strength && traits.strength === answers.strength) score += QUIZ_WEIGHTS.strength;
+  if (answers.strength) {
+    const strengthMatches = answers.strength === QUIZ_BALANCED ? traits.strength == null : traits.strength === answers.strength;
+    if (strengthMatches) score += QUIZ_WEIGHTS.strength;
+  }
   if (answers.serve && traits.serve === answers.serve) score += QUIZ_WEIGHTS.serve;
   if (answers.effort && traits.effort === answers.effort) score += QUIZ_WEIGHTS.effort;
   if (answers.made === 'new' && !entry.cocktail.isMade) score += QUIZ_WEIGHTS.newFamiliar;
@@ -282,7 +300,7 @@ function freshQuizState() {
 const QUIZ_QUESTIONS = [
   { key: 'spirit', title: 'What are we drinking?' },
   { key: 'flavour', title: 'What flavour are you after?', options: QUIZ_FLAVOURS },
-  { key: 'strength', title: 'How strong?', options: QUIZ_STRENGTHS },
+  { key: 'strength', title: 'How strong?', options: QUIZ_STRENGTH_QUESTION_OPTIONS },
   { key: 'serve', title: 'How do you want it served?', options: QUIZ_SERVES },
   { key: 'effort', title: 'How much effort?', options: ['Quick build', 'Happy to shake'] },
   { key: 'made', title: 'Something new or an old favourite?', options: ['Something new', 'An old favourite'] },
@@ -313,27 +331,35 @@ function quizProgressLine(current, total) {
   return p;
 }
 
+function quizProgressBar(current, total) {
+  const track = quizEl('div', 'quiz-progress-track');
+  const fill = quizEl('div', 'quiz-progress-fill');
+  fill.style.width = Math.round((current / total) * 100) + '%';
+  track.appendChild(fill);
+  return track;
+}
+
+// A, B, C, ... — Typeform-style badge on every answer tile, including
+// "Surprise me" (it's just another answer, not a separate side action).
+function quizLetter(index) {
+  return String.fromCharCode(65 + index);
+}
+
 function renderQuizAvailabilityScreen(slot) {
   const wrap = quizEl('div', 'quiz-screen quiz-screen-intro');
   wrap.appendChild(quizEl('h2', 'quiz-heading', 'What should I drink?'));
   wrap.appendChild(quizEl('p', 'quiz-intro-text', 'Answer a few quick questions and we’ll pick something from your own collection.'));
 
-  const toggleWrap = quizEl('div', 'quiz-availability-toggle');
   const q = state.quiz;
-  const makeBtn = (value, label) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'availability-toggle-btn' + (q.availability === value ? ' is-active' : '');
-    btn.textContent = label;
-    btn.addEventListener('click', () => {
-      q.availability = value;
-      renderQuiz();
-    });
+  const optionsWrap = quizEl('div', 'quiz-options');
+  const makeOpt = (letter, value, label) => {
+    const btn = quizOptionButton(letter, label, () => { q.availability = value; renderQuiz(); });
+    btn.classList.toggle('is-active', q.availability === value);
     return btn;
   };
-  toggleWrap.appendChild(makeBtn('makeable', 'Only what I can make'));
-  toggleWrap.appendChild(makeBtn('oneAway', 'Include one bottle away'));
-  wrap.appendChild(toggleWrap);
+  optionsWrap.appendChild(makeOpt('A', 'makeable', 'Only what I can make'));
+  optionsWrap.appendChild(makeOpt('B', 'oneAway', 'Include one bottle away'));
+  wrap.appendChild(optionsWrap);
 
   const startBtn = quizEl('button', 'primary-btn quiz-start-btn', 'Start');
   startBtn.type = 'button';
@@ -350,49 +376,56 @@ function renderQuizQuestionScreen(slot, screenIndex) {
   const qDef = QUIZ_QUESTIONS[screenIndex - 1];
   const q = state.quiz;
   const wrap = quizEl('div', 'quiz-screen quiz-screen-question');
+  wrap.appendChild(quizProgressBar(screenIndex, QUIZ_QUESTIONS.length));
   wrap.appendChild(quizProgressLine(screenIndex, QUIZ_QUESTIONS.length));
   wrap.appendChild(quizEl('h2', 'quiz-heading', qDef.title));
 
   const goTo = (screen) => { q.screen = screen; renderQuiz(); };
   const answerAndAdvance = (key, value) => { q.answers[key] = value; goTo(screenIndex + 1); };
 
-  const optionsWrap = quizEl('div', 'quiz-options');
-
+  // Every question's answer list ends with "Surprise me" as a regular
+  // option (same letter-badged tile as the rest), not a separate action
+  // off to the side — it still contributes nothing to scoring.
+  const choices = [];
   if (qDef.key === 'spirit') {
-    const spirits = quizSpiritOptions();
-    for (const s of spirits) {
-      optionsWrap.appendChild(quizOptionButton(s.label, () => answerAndAdvance('spirit', s.label)));
+    for (const s of quizSpiritOptions()) {
+      choices.push({ label: s.label, onClick: () => answerAndAdvance('spirit', s.label) });
     }
-    optionsWrap.appendChild(quizOptionButton('Surprise me', () => answerAndAdvance('spirit', null)));
+    if (quizHasOtherBaseOption()) {
+      choices.push({ label: 'Something else (no hard spirit)', onClick: () => answerAndAdvance('spirit', QUIZ_OTHER_BASE) });
+    }
   } else {
     const valueFor = (label) => {
       if (qDef.key === 'made') return label === 'Something new' ? 'new' : 'favourite';
       return label;
     };
     for (const opt of qDef.options) {
-      optionsWrap.appendChild(quizOptionButton(opt, () => answerAndAdvance(qDef.key, valueFor(opt))));
+      choices.push({ label: opt, onClick: () => answerAndAdvance(qDef.key, valueFor(opt)) });
     }
   }
+  choices.push({ label: 'Surprise me', onClick: () => answerAndAdvance(qDef.key, null) });
+
+  const optionsWrap = quizEl('div', 'quiz-options');
+  choices.forEach((c, i) => {
+    optionsWrap.appendChild(quizOptionButton(quizLetter(i), c.label, c.onClick));
+  });
   wrap.appendChild(optionsWrap);
 
   const footer = quizEl('div', 'quiz-footer');
-  const backBtn = quizEl('button', 'ghost-btn quiz-back-btn', '← Back');
-  backBtn.type = 'button';
-  backBtn.addEventListener('click', () => goTo(screenIndex - 1));
-  footer.appendChild(backBtn);
-
-  const dontMindBtn = quizEl('button', 'ghost-btn quiz-dontmind-btn', "Don't mind");
-  dontMindBtn.type = 'button';
-  dontMindBtn.addEventListener('click', () => answerAndAdvance(qDef.key, null));
-  footer.appendChild(dontMindBtn);
-
+  const backLink = quizEl('button', 'quiz-back-link', '← Back');
+  backLink.type = 'button';
+  backLink.addEventListener('click', () => goTo(screenIndex - 1));
+  footer.appendChild(backLink);
   wrap.appendChild(footer);
+
   slot.appendChild(wrap);
 }
 
-function quizOptionButton(label, onClick) {
-  const btn = quizEl('button', 'quiz-option-btn', label);
+function quizOptionButton(letter, label, onClick) {
+  const btn = quizEl('button', 'quiz-option-btn');
   btn.type = 'button';
+  btn.appendChild(quizEl('span', 'quiz-option-letter', letter));
+  btn.appendChild(quizEl('span', 'quiz-option-label', label));
   btn.addEventListener('click', onClick);
   return btn;
 }
