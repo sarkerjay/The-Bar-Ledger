@@ -10,11 +10,15 @@ Go to [supabase.com](https://supabase.com), sign up free, and create a new proje
 ### 2. Create the tables
 In your new project, open **SQL Editor** (left sidebar) -> **New query**, paste in the contents of `schema.sql` from this folder, and click **Run**. This creates two tables: `cocktails` and `shelf`.
 
-### If you set this up before cocktail variants existed
+### If you set this up before cocktail variants (or the drink quiz) existed
 `schema.sql`'s `create table if not exists` won't add new columns to a `cocktails` table that already exists — that only happens for a brand new project. If yours predates cocktail variants, run this once by hand in the SQL Editor:
 ```sql
 alter table cocktails add column variant_of text references cocktails(id) on delete set null;
 alter table cocktails add column variant_note text default '';
+```
+And if yours predates the "What should I drink?" quiz:
+```sql
+alter table cocktails add column trait_overrides jsonb;
 ```
 (`schema.sql` has the full comment on every such migration it's ever needed, in case you're catching up on more than one.)
 
@@ -60,9 +64,10 @@ The code now lives in a real GitHub repo, which plugs into [Claude Code](https:/
 
 ```
 bar-ledger/
-├── index.html    # page structure — Browse / My Shelf / Add Cocktail tabs
+├── index.html    # page structure — Browse / My Shelf / Next Bottles / quiz / Add Cocktail tabs
 ├── style.css     # all styling
 ├── app.js        # data model, Supabase calls, rendering, all app logic
+├── quiz.js       # "What should I drink?" — trait inference, scoring, quiz screens
 ├── config.js     # YOUR Supabase project URL + anon key go here
 ├── schema.sql    # run once in Supabase's SQL Editor to create the tables
 └── README.md     # this file
@@ -100,6 +105,8 @@ If the app shows a red banner saying it can't reach the database, it's almost al
 Every cocktail name on the page links straight to its own full card. Every bottle name opens an overlay showing what it would unlock on its own, what else it still needs elsewhere, and where a substitute already covers it — alternatives never unlock anything by themselves. Every row has a "Got it" button that ticks the bottle immediately and flips in place to "Added · Undo?"; the rest of the page stays exactly as it was until you leave and come back, so nothing reshuffles mid-browse. My Shelf links here too, from inside "Manage what's on your shelf," whenever something's one bottle away.
 
 **Cocktail variants** — when adding or editing a cocktail, the optional "Variant of" field links it to another cocktail already in your collection (e.g. a mezcal Negroni as a variant of the gin one), with a short "What's different" note for the why. A variant's card and zoom automatically work out *how* the two differ — ingredients added, removed, swapped, or changed in amount — and show that as an "Ingredient changes:" line (or "Same ingredients, different method" if nothing differs), with your own note in italics underneath; the same preview appears live in the form as you fill it in. The original shows a small "N variants" link opening all of them as cards. Variants are full cocktails everywhere else — they show up in Browse, My Shelf, search, and Next Bottles like any other recipe. A variant can't itself have variants (picking one as the "Variant of" for a third cocktail links to *its* original instead, one level only), and a cocktail that already has variants can't become one itself. Deleting an original un-links its variants rather than deleting them — they just become standalone cocktails. Export/import carry the link across backups, matching by name if the ids don't line up (e.g. restoring onto a different Supabase project).
+
+**What should I drink?** — a short quiz that picks one cocktail from your own collection. First, an availability toggle ("Only what I can make", the default, or "Include one bottle away"); then six quick questions — what you're drinking (built from whichever hard-spirit categories, Gin/Vodka/Rum/Brandy/Whiskey/Tequila & Mezcal, you actually have a bottle of right now), flavour, strength, how it's served, how much effort, and new vs. an old favourite — each with a Back button and a "Don't mind" option that counts for nothing. The result shows the drink's full card (with the missing bottle marked if it's a one-bottle-away pick), a short reason line ("Bitter, stirred, gin-based"), "Give me another" (never repeats a drink within the same round), and "Start over". Every trait is guessed automatically from the recipe's own ingredients and glass — never stored — so editing a cocktail later always re-guesses fresh; "Not quite right? Correct these traits" on the result screen (and a matching collapsed "Quiz traits" section on the Add/Edit form, live-previewed as you fill it in) lets you override any of them per-recipe, with a "Reset to auto" link to drop back to the guess.
 
 ## The oz ↔ ml conversion
 
