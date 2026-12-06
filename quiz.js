@@ -260,6 +260,15 @@ function quizPickFrom(pool, answers) {
   return top[Math.floor(Math.random() * top.length)].entry;
 }
 
+// Applies the spirit filter the same way everywhere it's used — falling
+// back to the unfiltered pool if the chosen spirit has no candidates in
+// it, rather than emptying the pool outright.
+function quizFilterBySpirit(pool, spiritAnswer) {
+  if (!spiritAnswer) return { pool, fallback: false };
+  const bySpirit = pool.filter(e => effectiveTraits(e.cocktail).base_spirit === spiritAnswer);
+  return bySpirit.length > 0 ? { pool: bySpirit, fallback: false } : { pool, fallback: true };
+}
+
 // The full pick for the current quiz state: availability filter, then
 // the spirit filter (falling back to ignoring it if that empties the
 // pool), then scoring — excluding anything already shown this session.
@@ -272,14 +281,37 @@ function quizPick() {
   const unseen = base.filter(e => !q.shownIds.includes(e.cocktail.id));
   if (unseen.length === 0) return { entry: null, exhausted: true, spiritFallback: false };
 
-  let pool = unseen;
-  let spiritFallback = false;
-  if (q.answers.spirit) {
-    const bySpirit = unseen.filter(e => effectiveTraits(e.cocktail).base_spirit === q.answers.spirit);
-    if (bySpirit.length > 0) pool = bySpirit;
-    else spiritFallback = true;
-  }
-  return { entry: quizPickFrom(pool, q.answers), exhausted: false, spiritFallback };
+  const { pool, fallback } = quizFilterBySpirit(unseen, q.answers.spirit);
+  return { entry: quizPickFrom(pool, q.answers), exhausted: false, spiritFallback: fallback };
+}
+
+// The pool Q2-Q6's own options are gated against: availability + spirit
+// (the two true hard filters), same fallback-if-empty behavior as the
+// actual pick. Never excludes already-shown drinks — gating only happens
+// while working through the questions, before any pick has been made
+// this round. Recomputed fresh on every render, so going Back and
+// changing an earlier answer correctly reshuffles what's offered next.
+function quizAvailablePoolForGating() {
+  const q = state.quiz;
+  const base = quizCandidates(q.availability === 'oneAway');
+  return quizFilterBySpirit(base, q.answers.spirit).pool;
+}
+
+// Whether `opt` is a real answer to offer for question `key` — true if
+// at least one candidate in `pool` actually has that trait. Flavour,
+// strength, serve, effort and new/favourite are soft-scored preferences
+// in quizScore, not hard filters, so this only ever hides a dead-end
+// choice; it never cross-filters by another question's own answer.
+function quizOptionIsPresent(key, opt, pool) {
+  return pool.some(entry => {
+    const traits = effectiveTraits(entry.cocktail);
+    if (key === 'flavour') return (traits.flavour || []).includes(opt);
+    if (key === 'strength') return opt === QUIZ_BALANCED ? traits.strength == null : traits.strength === opt;
+    if (key === 'serve') return traits.serve === opt;
+    if (key === 'effort') return traits.effort === opt;
+    if (key === 'made') return opt === 'Something new' ? !entry.cocktail.isMade : entry.cocktail.isMade;
+    return true;
+  });
 }
 
 /* ---------------------------------------------------------
@@ -399,7 +431,9 @@ function renderQuizQuestionScreen(slot, screenIndex) {
       if (qDef.key === 'made') return label === 'Something new' ? 'new' : 'favourite';
       return label;
     };
+    const pool = quizAvailablePoolForGating();
     for (const opt of qDef.options) {
+      if (!quizOptionIsPresent(qDef.key, opt, pool)) continue;
       choices.push({ label: opt, onClick: () => answerAndAdvance(qDef.key, valueFor(opt)) });
     }
   }
