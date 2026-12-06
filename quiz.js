@@ -262,29 +262,33 @@ function quizMatchFreshItemsInText(text) {
 function quizParseFreshItemText(text) {
   if (!text || !text.trim()) return null;
   const trimmed = text.trim();
-  if (/\(\s*optional\s*\)\s*$/i.test(trimmed)) return null;
+  // A trailing parenthetical mentioning "optional" — "(optional)",
+  // "(both optional)", etc. — makes the whole garnish non-blocking.
+  if (/\([^)]*\boptional\b[^)]*\)\s*$/i.test(trimmed)) return null;
 
   const normalized = trimmed.replace(/and\/or/gi, ' or ');
-  const keptSegments = normalized.split(',').map(s => s.trim()).filter(s => s && !/\boptional\b/i.test(s));
-  if (keptSegments.length === 0) return null;
-  const remaining = keptSegments.join(', ');
+  const hasAnd = /\band\b/i.test(normalized);
+  const hasOrOrSlash = /\bor\b/i.test(normalized) || normalized.includes('/');
 
-  const hasAnd = /\band\b/i.test(remaining);
-  const hasOrOrSlash = /\bor\b/i.test(remaining) || remaining.includes('/');
+  // "Optional" drops just the and/or/comma-separated part it's attached
+  // to ("Orange slice and optional lemon twist" keeps Oranges, drops the
+  // lemon twist), not the whole string, whichever branch below handles it.
+  const dropOptionalParts = (parts) => parts.map(s => s.trim()).filter(s => s && !/\boptional\b/i.test(s));
 
   if (hasAnd) {
-    const parts = remaining.split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
+    const parts = dropOptionalParts(normalized.split(/,|\band\b/i));
     const keys = [...new Set(parts.flatMap(quizMatchFreshItemsInText))];
     return keys.length ? { andKeys: keys, orGroups: [] } : null;
   }
   if (hasOrOrSlash) {
-    const parts = remaining.split(/,|\bor\b|\//i).map(s => s.trim()).filter(Boolean);
+    const parts = dropOptionalParts(normalized.split(/,|\bor\b|\//i));
+    if (parts.length === 0) return null;
     const matchedPerPart = parts.map(quizMatchFreshItemsInText);
     if (matchedPerPart.some(k => k.length === 0)) return null; // an untracked alternative exists -> never blocks
     const keys = [...new Set(matchedPerPart.flat())];
     return keys.length ? { andKeys: [], orGroups: [keys] } : null;
   }
-  const parts = remaining.split(',').map(s => s.trim()).filter(Boolean);
+  const parts = dropOptionalParts(normalized.split(','));
   const keys = [...new Set(parts.flatMap(quizMatchFreshItemsInText))];
   return keys.length ? { andKeys: keys, orGroups: [] } : null;
 }
