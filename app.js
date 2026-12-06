@@ -2492,6 +2492,8 @@ function wireNav() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
+  document.getElementById('add-cocktail-btn-browse').addEventListener('click', startAddNew);
+  document.getElementById('add-cocktail-btn-shelf').addEventListener('click', startAddNew);
   document.getElementById('next-bottles-link').addEventListener('click', (e) => {
     e.preventDefault();
     switchView('next');
@@ -2932,6 +2934,23 @@ function startEdit(cocktail) {
   setFormMode('edit', cocktail);
   document.getElementById('form-status').textContent = '';
   document.getElementById('view-add').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Opens the Add/Edit view fresh for creating a new cocktail — used by the
+// "+ Add Cocktail" buttons in Browse and My Shelf (there's no standalone
+// nav tab for it; it remembers which view to return to on save/cancel).
+function startAddNew() {
+  state.editingId = null;
+  state.editingReturnView = getActiveViewName();
+  document.getElementById('add-form').reset();
+  resetIngredientRows();
+  resetGlassField();
+  resetVariantFields();
+  resetQuizTraitsForm();
+  updateVariantOfDatalist();
+  setFormMode('add');
+  document.getElementById('form-status').textContent = '';
+  switchView('add');
 }
 
 function cancelEdit() {

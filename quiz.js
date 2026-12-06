@@ -588,13 +588,26 @@ function renderQuizAvailabilityScreen(slot) {
 
   wrap.appendChild(renderQuizFreshItemsChecklist());
 
+  const actionsRow = quizEl('div', 'quiz-intro-actions');
+
   const startBtn = quizEl('button', 'primary-btn quiz-start-btn', 'Start');
   startBtn.type = 'button';
   startBtn.addEventListener('click', () => {
     q.screen = 1;
     renderQuiz();
   });
-  wrap.appendChild(startBtn);
+  actionsRow.appendChild(startBtn);
+
+  const randomiseBtn = quizEl('button', 'ghost-btn', 'Randomise');
+  randomiseBtn.type = 'button';
+  randomiseBtn.title = 'Skip the questions and jump straight to a random pick from this availability + fresh-items setting';
+  randomiseBtn.addEventListener('click', () => {
+    q.screen = 7;
+    renderQuiz();
+  });
+  actionsRow.appendChild(randomiseBtn);
+
+  wrap.appendChild(actionsRow);
 
   slot.appendChild(wrap);
 }
@@ -742,7 +755,7 @@ function renderQuizResultScreen(slot) {
     wrap.appendChild(quizEl('p', 'quiz-missing-note', `Missing ${n} ${n === 1 ? 'bottle' : 'bottles'}: ${names}`));
   }
 
-  const cardGrid = quizEl('div', 'card-grid quiz-result-card');
+  const cardGrid = quizEl('div', 'quiz-result-card');
   cardGrid.appendChild(renderCard(cocktail, state.unit, {
     showAvailability: false,
     missingHighlightKeys: entry.missingSlots.map(s => normalize(s.name)),
