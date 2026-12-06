@@ -73,6 +73,12 @@ const GLASS_TYPES = {
   other:      { label: 'Other',              paths: '<path d="M7 6 L17 6 L15.5 26 L8.5 26 Z" stroke-dasharray="2.2 2.2"/>' },
 };
 
+// A single-colour pushpin icon — same markup for pinned/unpinned, like
+// the star: outline when off, filled when on, switched purely by CSS via
+// .card-pin-btn.is-active so it never clashes with the parchment/gold
+// theme the way a colour emoji would.
+const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+
 function renderGlassIcon(glassTypeId, size) {
   const def = GLASS_TYPES[glassTypeId];
   if (!def) return '';
@@ -1119,7 +1125,7 @@ function renderCard(cocktail, unitMode, opts) {
     pinBtn.className = 'card-pin-btn' + (pinned ? ' is-active' : '');
     pinBtn.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin for comparison');
     pinBtn.setAttribute('aria-pressed', String(pinned));
-    pinBtn.textContent = '📌';
+    pinBtn.innerHTML = PIN_ICON_SVG;
     pinBtn.addEventListener('click', () => togglePinned(cocktail));
     topActions.appendChild(pinBtn);
   }
@@ -1692,17 +1698,41 @@ function renderPinRibbon() {
     const chip = document.createElement('div');
     chip.className = 'pin-chip' + (greyed ? ' is-greyed' : '');
 
+    const header = document.createElement('div');
+    header.className = 'pin-chip-header';
+
     const name = document.createElement('span');
     name.className = 'pin-chip-name';
     name.textContent = c.name;
-    chip.appendChild(name);
+    header.appendChild(name);
 
     const unpinBtn = document.createElement('button');
     unpinBtn.type = 'button';
     unpinBtn.className = 'pin-chip-unpin';
     unpinBtn.textContent = '×';
     unpinBtn.setAttribute('aria-label', `Unpin ${c.name}`);
-    chip.appendChild(unpinBtn);
+    header.appendChild(unpinBtn);
+
+    chip.appendChild(header);
+
+    // Ingredients/garnish only — no instructions, no buttons — hidden
+    // below the mobile breakpoint, where the chip collapses back to a
+    // name-only pill (see the mobile override in style.css).
+    const ingList = document.createElement('ul');
+    ingList.className = 'pin-chip-ingredients';
+    for (const line of buildIngredientLines(c, state.unit)) {
+      const li = document.createElement('li');
+      li.textContent = line.text;
+      ingList.appendChild(li);
+    }
+    chip.appendChild(ingList);
+
+    if (c.garnish) {
+      const garnish = document.createElement('p');
+      garnish.className = 'pin-chip-garnish';
+      garnish.textContent = 'Garnish: ' + c.garnish;
+      chip.appendChild(garnish);
+    }
 
     chip.addEventListener('click', (e) => {
       if (e.target.closest('.pin-chip-unpin')) { togglePinned(c); return; }
