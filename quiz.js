@@ -203,6 +203,173 @@ function effectiveTraits(cocktail) {
 }
 
 /* ---------------------------------------------------------
+   Fresh-items checklist — "I have these in" on the quiz's first screen.
+   Quiz-only: never touches shelf tracking or the main recipe list.
+   Ticked by default every day; unticking one excludes any recipe that
+   needs it (ingredient or garnish) until you re-tick it or the day
+   rolls over. Persisted per-device in localStorage, dated so it resets
+   automatically each day.
+--------------------------------------------------------- */
+// The word list mapping recipe ingredient/garnish text to each checklist
+// item — the one place to extend if you add more items later. Matched
+// only against non-base, uncategorized ingredient text (base ingredients
+// always carry a shelf category — Gin, Liqueur, Bitters, etc. — so a
+// liqueur that happens to share a fruit's name, like Orange Curaçao or
+// Maraschino Liqueur, never reaches these patterns at all) and against
+// the free-text garnish field.
+const QUIZ_FRESH_ITEMS_CONFIG = {
+  lemons:   { label: 'Lemons',   pattern: /\blemons?\b/i },
+  limes:    { label: 'Limes',    pattern: /\blimes?\b/i },
+  oranges:  { label: 'Oranges',  pattern: /\boranges?\b/i },
+  cherries: { label: 'Cherries', pattern: /\bcherr(?:y|ies)\b/i },
+  olives:   { label: 'Olives',   pattern: /\bolives?\b/i },
+  mint:     { label: 'Mint',     pattern: /\bmint\b/i },
+  eggs:     { label: 'Eggs',     pattern: /\beggs?\b/i },
+};
+const QUIZ_FRESH_ITEM_KEYS = Object.keys(QUIZ_FRESH_ITEMS_CONFIG);
+
+// Text that mentions a tracked word but isn't actually fresh fruit — a
+// shelf-stable flavoring product, not something that goes bad. Checked
+// before the word list above, so these never consume a checklist tick
+// even though they're non-base/uncategorized like a real mixer. Extend
+// this if another non-base "looks fresh but isn't" ingredient shows up.
+const QUIZ_FRESH_ITEM_EXCLUDE_RE = /\b(flower water|bottled)\b/i;
+
+function quizMatchFreshItemsInText(text) {
+  if (!text || QUIZ_FRESH_ITEM_EXCLUDE_RE.test(text)) return [];
+  const keys = [];
+  for (const key of QUIZ_FRESH_ITEM_KEYS) {
+    if (QUIZ_FRESH_ITEMS_CONFIG[key].pattern.test(text)) keys.push(key);
+  }
+  return keys;
+}
+
+// Parses one piece of ingredient-name or garnish text into a fresh-item
+// requirement: null (nothing trackable mentioned, never blocks), or
+// { andKeys, orGroups } — every andKey must be ticked AND every orGroup
+// must have at least one ticked key. Handles:
+//  - a trailing "(optional)" on the whole string -> no requirement
+//  - a comma-separated clause containing the word "optional" -> that
+//    clause is dropped entirely, whether or not it has its own "or"
+//  - "X and Y" / "X, Y[, and Z]" -> every one of X/Y/Z required (AND)
+//  - "X or Y" / "X / Y" / "X and/or Y" / an Oxford-comma "X, Y, or Z"
+//    -> the whole list becomes one OR group; if any item in that list
+//      isn't itself a tracked word (e.g. "lime, cucumber, or herbs" —
+//      cucumber/herbs aren't tracked), that untracked alternative is
+//      always "available", so the whole requirement is dropped
+// This same function is used for ingredient names and for garnish text
+// — the grammar is identical either way.
+function quizParseFreshItemText(text) {
+  if (!text || !text.trim()) return null;
+  const trimmed = text.trim();
+  if (/\(\s*optional\s*\)\s*$/i.test(trimmed)) return null;
+
+  const normalized = trimmed.replace(/and\/or/gi, ' or ');
+  const keptSegments = normalized.split(',').map(s => s.trim()).filter(s => s && !/\boptional\b/i.test(s));
+  if (keptSegments.length === 0) return null;
+  const remaining = keptSegments.join(', ');
+
+  const hasAnd = /\band\b/i.test(remaining);
+  const hasOrOrSlash = /\bor\b/i.test(remaining) || remaining.includes('/');
+
+  if (hasAnd) {
+    const parts = remaining.split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
+    const keys = [...new Set(parts.flatMap(quizMatchFreshItemsInText))];
+    return keys.length ? { andKeys: keys, orGroups: [] } : null;
+  }
+  if (hasOrOrSlash) {
+    const parts = remaining.split(/,|\bor\b|\//i).map(s => s.trim()).filter(Boolean);
+    const matchedPerPart = parts.map(quizMatchFreshItemsInText);
+    if (matchedPerPart.some(k => k.length === 0)) return null; // an untracked alternative exists -> never blocks
+    const keys = [...new Set(matchedPerPart.flat())];
+    return keys.length ? { andKeys: [], orGroups: [keys] } : null;
+  }
+  const parts = remaining.split(',').map(s => s.trim()).filter(Boolean);
+  const keys = [...new Set(parts.flatMap(quizMatchFreshItemsInText))];
+  return keys.length ? { andKeys: keys, orGroups: [] } : null;
+}
+
+function quizFreshRequirementSatisfied(req, ticked) {
+  if (!req) return true;
+  if (req.andKeys.some(k => !ticked[k])) return false;
+  return req.orGroups.every(group => group.some(k => ticked[k]));
+}
+
+// A base ingredient's own category (Gin, Liqueur, Bitters, Fortified
+// Wine, ...) means it's a shelf item, never fresh-item-gated, regardless
+// of what its name happens to contain.
+function quizIngredientFreshRequirement(ingredient) {
+  if (ingredient.category) return null;
+  return quizParseFreshItemText(ingredient.name);
+}
+
+// A slot (ingredient + any alternatives) is blocked only if every one of
+// its variants needs something unticked — matches the same "alternatives
+// count as satisfying the slot" rule used elsewhere in this app.
+function quizSlotPassesFreshItems(ingredient, ticked) {
+  if (ingredient.optional) return true;
+  return ingredientVariants(ingredient).some(v => {
+    if (v.category) return true; // a categorized alternative isn't fresh-gated at all
+    return quizFreshRequirementSatisfied(quizParseFreshItemText(v.name), ticked);
+  });
+}
+
+function quizCocktailPassesFreshItems(cocktail, ticked) {
+  for (const ing of cocktail.ingredients || []) {
+    if (!quizSlotPassesFreshItems(ing, ticked)) return false;
+  }
+  return quizFreshRequirementSatisfied(quizParseFreshItemText(cocktail.garnish || ''), ticked);
+}
+
+const QUIZ_FRESH_ITEMS_STORAGE_KEY = 'barledger.quizFreshItems.v1';
+
+function quizTodayString() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function quizAllFreshTicked() {
+  return Object.fromEntries(QUIZ_FRESH_ITEM_KEYS.map(k => [k, true]));
+}
+
+// Unticked items persist only for the rest of today, on this device —
+// a fresh day always starts back at "everything's in".
+function quizLoadFreshTicked() {
+  try {
+    const raw = localStorage.getItem(QUIZ_FRESH_ITEMS_STORAGE_KEY);
+    if (!raw) return quizAllFreshTicked();
+    const parsed = JSON.parse(raw);
+    if (parsed.date !== quizTodayString()) return quizAllFreshTicked();
+    return { ...quizAllFreshTicked(), ...parsed.ticked };
+  } catch (err) {
+    return quizAllFreshTicked();
+  }
+}
+
+function quizSaveFreshTicked(ticked) {
+  try {
+    localStorage.setItem(QUIZ_FRESH_ITEMS_STORAGE_KEY, JSON.stringify({ date: quizTodayString(), ticked }));
+  } catch (err) {
+    // Private browsing / storage disabled / quota — the checklist just
+    // won't persist across reloads today; not worth surfacing an error.
+  }
+}
+
+// Among currently-unticked items, which one (if re-ticked) would unlock
+// the most candidates in `pool` — for the "nothing fits" fallback
+// message. Null if ticking any single unticked item wouldn't help.
+function quizSuggestFreshItemUnlock(pool, ticked) {
+  let best = null;
+  for (const key of QUIZ_FRESH_ITEM_KEYS) {
+    if (ticked[key]) continue;
+    const hypothetical = { ...ticked, [key]: true };
+    const count = pool.filter(e => quizCocktailPassesFreshItems(e.cocktail, hypothetical)).length;
+    if (count > 0 && (!best || count > best.count)) best = { key, count, label: QUIZ_FRESH_ITEMS_CONFIG[key].label };
+  }
+  return best;
+}
+
+/* ---------------------------------------------------------
    Filtering & scoring
 --------------------------------------------------------- */
 // On-shelf hard-spirit categories, for Question 1's options — only ones
@@ -222,14 +389,19 @@ function quizHasOtherBaseOption() {
   return state.cocktails.some(c => effectiveTraits(c).base_spirit === QUIZ_OTHER_BASE);
 }
 
-// Availability filter only — toggle on keeps makeable recipes, toggle
-// off also keeps ones exactly one bottle away. Everything else (spirit,
-// flavour, ...) only scores or narrows from here, per the spec.
-function quizCandidates(includeOneAway) {
+// Availability filter only — 'makeable' keeps fully makeable recipes,
+// 'oneAway' also keeps ones exactly one bottle away, 'all' keeps every
+// recipe regardless of bottle availability. Everything else (spirit,
+// flavour, fresh items, ...) only scores or narrows from here.
+function quizCandidates(availabilityMode) {
   return state.cocktails.map(c => {
-    const missing = missingBaseIngredients(c);
-    return { cocktail: c, oneAway: missing.length === 1, missingSlot: missing.length === 1 ? missing[0] : null };
-  }).filter(entry => (includeOneAway ? (entry.oneAway || isMakeable(entry.cocktail)) : isMakeable(entry.cocktail)));
+    const missingSlots = missingBaseIngredients(c);
+    return { cocktail: c, oneAway: missingSlots.length === 1, missingSlots, missingSlot: missingSlots.length === 1 ? missingSlots[0] : null };
+  }).filter(entry => {
+    if (availabilityMode === 'all') return true;
+    if (availabilityMode === 'oneAway') return entry.oneAway || isMakeable(entry.cocktail);
+    return isMakeable(entry.cocktail);
+  });
 }
 
 function quizScore(entry, answers) {
@@ -244,7 +416,10 @@ function quizScore(entry, answers) {
   if (answers.effort && traits.effort === answers.effort) score += QUIZ_WEIGHTS.effort;
   if (answers.made === 'new' && !entry.cocktail.isMade) score += QUIZ_WEIGHTS.newFamiliar;
   if (answers.made === 'favourite' && entry.cocktail.isMade) score += QUIZ_WEIGHTS.newFamiliar;
-  if (entry.oneAway) score += QUIZ_WEIGHTS.oneBottleAway;
+  // Scales with how many bottles are missing (not just a flat one-away
+  // penalty), so a fully-makeable drink always wins and a two-away drink
+  // ranks below a one-away one, even in "Show me everything".
+  score += QUIZ_WEIGHTS.oneBottleAway * entry.missingSlots.length;
   return score;
 }
 
@@ -270,30 +445,44 @@ function quizFilterBySpirit(pool, spiritAnswer) {
 }
 
 // The full pick for the current quiz state: availability filter, then
+// fresh items (a missing fresh item never counts as a missing bottle —
+// it's a separate, hard exclusion in all three availability modes), then
 // the spirit filter (falling back to ignoring it if that empties the
 // pool), then scoring — excluding anything already shown this session.
-// Returns { entry, exhausted, spiritFallback }; entry is null only when
-// exhausted is true (every candidate already shown).
+// Returns { entry, exhausted, spiritFallback, freshSuggestion }; entry is
+// null when exhausted is true (every candidate shown) or when fresh
+// items are the blocker (freshSuggestion then names the best unticked
+// item to re-tick, or null if none would help).
 function quizPick() {
   const q = state.quiz;
-  const base = quizCandidates(q.availability === 'oneAway');
-  if (base.length === 0) return { entry: null, exhausted: false, spiritFallback: false };
-  const unseen = base.filter(e => !q.shownIds.includes(e.cocktail.id));
-  if (unseen.length === 0) return { entry: null, exhausted: true, spiritFallback: false };
+  const base = quizCandidates(q.availability);
+  if (base.length === 0) return { entry: null, exhausted: false, spiritFallback: false, freshBlocked: false, freshSuggestion: null };
+
+  const freshOk = base.filter(e => quizCocktailPassesFreshItems(e.cocktail, state.quizFreshTicked));
+  if (freshOk.length === 0) {
+    return {
+      entry: null, exhausted: false, spiritFallback: false, freshBlocked: true,
+      freshSuggestion: quizSuggestFreshItemUnlock(base, state.quizFreshTicked),
+    };
+  }
+
+  const unseen = freshOk.filter(e => !q.shownIds.includes(e.cocktail.id));
+  if (unseen.length === 0) return { entry: null, exhausted: true, spiritFallback: false, freshBlocked: false, freshSuggestion: null };
 
   const { pool, fallback } = quizFilterBySpirit(unseen, q.answers.spirit);
-  return { entry: quizPickFrom(pool, q.answers), exhausted: false, spiritFallback: fallback };
+  return { entry: quizPickFrom(pool, q.answers), exhausted: false, spiritFallback: fallback, freshBlocked: false, freshSuggestion: null };
 }
 
-// The pool Q2-Q6's own options are gated against: availability + spirit
-// (the two true hard filters), same fallback-if-empty behavior as the
-// actual pick. Never excludes already-shown drinks — gating only happens
-// while working through the questions, before any pick has been made
-// this round. Recomputed fresh on every render, so going Back and
-// changing an earlier answer correctly reshuffles what's offered next.
+// The pool Q2-Q6's own options are gated against: availability + fresh
+// items + spirit (the true hard filters), same fallback-if-empty spirit
+// behavior as the actual pick. Never excludes already-shown drinks —
+// gating only happens while working through the questions, before any
+// pick has been made this round. Recomputed fresh on every render, so
+// going Back and changing an earlier answer correctly reshuffles what's
+// offered next.
 function quizAvailablePoolForGating() {
   const q = state.quiz;
-  const base = quizCandidates(q.availability === 'oneAway');
+  const base = quizCandidates(q.availability).filter(e => quizCocktailPassesFreshItems(e.cocktail, state.quizFreshTicked));
   return quizFilterBySpirit(base, q.answers.spirit).pool;
 }
 
@@ -321,11 +510,10 @@ function quizOptionIsPresent(key, opt, pool) {
 function freshQuizState() {
   return {
     screen: 0,
-    availability: 'makeable', // 'makeable' | 'oneAway'
+    availability: 'makeable', // 'makeable' | 'oneAway' | 'all'
     answers: { spirit: null, flavour: null, strength: null, serve: null, effort: null, made: null },
     shownIds: [],
-    result: null, // { entry, spiritFallback } for the current result screen
-    exhausted: false,
+    result: null, // quizPick()'s return value, held for the current result screen
   };
 }
 
@@ -391,7 +579,10 @@ function renderQuizAvailabilityScreen(slot) {
   };
   optionsWrap.appendChild(makeOpt('A', 'makeable', 'Only what I can make'));
   optionsWrap.appendChild(makeOpt('B', 'oneAway', 'Include one bottle away'));
+  optionsWrap.appendChild(makeOpt('C', 'all', 'Show me everything'));
   wrap.appendChild(optionsWrap);
+
+  wrap.appendChild(renderQuizFreshItemsChecklist());
 
   const startBtn = quizEl('button', 'primary-btn quiz-start-btn', 'Start');
   startBtn.type = 'button';
@@ -402,6 +593,26 @@ function renderQuizAvailabilityScreen(slot) {
   wrap.appendChild(startBtn);
 
   slot.appendChild(wrap);
+}
+
+function renderQuizFreshItemsChecklist() {
+  const wrap = quizEl('div', 'quiz-fresh-items');
+  wrap.appendChild(quizEl('p', 'quiz-fresh-items-label', 'I have these in:'));
+  const row = quizEl('div', 'quiz-fresh-chip-row');
+  for (const key of QUIZ_FRESH_ITEM_KEYS) {
+    const ticked = !!state.quizFreshTicked[key];
+    const chip = quizEl('button', 'quiz-fresh-chip' + (ticked ? ' is-ticked' : ''), QUIZ_FRESH_ITEMS_CONFIG[key].label);
+    chip.type = 'button';
+    chip.setAttribute('aria-pressed', String(ticked));
+    chip.addEventListener('click', () => {
+      state.quizFreshTicked[key] = !state.quizFreshTicked[key];
+      quizSaveFreshTicked(state.quizFreshTicked);
+      renderQuiz();
+    });
+    row.appendChild(chip);
+  }
+  wrap.appendChild(row);
+  return wrap;
 }
 
 function renderQuizQuestionScreen(slot, screenIndex) {
@@ -484,6 +695,21 @@ function renderQuizResultScreen(slot) {
     return;
   }
 
+  if (q.result.freshBlocked) {
+    wrap.appendChild(quizEl('h2', 'quiz-heading', "Nothing fits what's fresh right now"));
+    const suggestion = q.result.freshSuggestion;
+    const text = suggestion
+      ? `${suggestion.label} would open up ${suggestion.count} more ${suggestion.count === 1 ? 'drink' : 'drinks'}.`
+      : "Try ticking back on something in the checklist, or add a few more cocktails to your ledger.";
+    wrap.appendChild(quizEl('p', 'quiz-intro-text', text));
+    const startOverBtn = quizEl('button', 'primary-btn', 'Start over');
+    startOverBtn.type = 'button';
+    startOverBtn.addEventListener('click', quizStartOver);
+    wrap.appendChild(startOverBtn);
+    slot.appendChild(wrap);
+    return;
+  }
+
   if (!q.result.entry) {
     wrap.appendChild(quizEl('h2', 'quiz-heading', "Nothing fits right now"));
     wrap.appendChild(quizEl('p', 'quiz-intro-text', "Try the other availability setting, or add a few more cocktails to your ledger."));
@@ -506,11 +732,16 @@ function renderQuizResultScreen(slot) {
 
   wrap.appendChild(quizEl('p', 'quiz-reason-line', quizReasonLine(entry)));
 
+  if (entry.missingSlots.length > 0) {
+    const n = entry.missingSlots.length;
+    const names = entry.missingSlots.map(s => s.name).join(', ');
+    wrap.appendChild(quizEl('p', 'quiz-missing-note', `Missing ${n} ${n === 1 ? 'bottle' : 'bottles'}: ${names}`));
+  }
+
   const cardGrid = quizEl('div', 'card-grid quiz-result-card');
   cardGrid.appendChild(renderCard(cocktail, state.unit, {
-    showAvailability: true,
-    missingHighlightKey: entry.missingSlot ? normalize(entry.missingSlot.name) : undefined,
-    missingBottleLabel: entry.missingSlot ? entry.missingSlot.name : undefined,
+    showAvailability: false,
+    missingHighlightKeys: entry.missingSlots.map(s => normalize(s.name)),
   }));
   wrap.appendChild(cardGrid);
 
@@ -756,5 +987,6 @@ function wireQuizTraitsForm() {
 --------------------------------------------------------- */
 function wireQuiz() {
   state.quiz = freshQuizState();
+  state.quizFreshTicked = quizLoadFreshTicked();
   wireQuizTraitsForm();
 }
