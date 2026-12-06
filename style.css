@@ -1661,6 +1661,45 @@ body.modal-open { overflow: hidden; }
   margin: 0;
 }
 
+.quiz-missing-note {
+  color: var(--burgundy);
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.quiz-fresh-items { margin-top: 4px; }
+
+.quiz-fresh-items-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--paper-dim);
+  margin: 0 0 8px;
+}
+
+.quiz-fresh-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quiz-fresh-chip {
+  background: var(--ink-soft);
+  border: 1px solid var(--ink-line);
+  color: var(--paper-dim);
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.quiz-fresh-chip:hover, .quiz-fresh-chip:focus-visible { border-color: var(--gold); }
+.quiz-fresh-chip.is-ticked {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
 .quiz-result-card { margin: 4px 0; }
 
 .quiz-result-actions {
