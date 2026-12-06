@@ -407,6 +407,26 @@ main { padding: 0; }
 }
 .link-btn:hover { color: var(--gold); }
 
+.pinned-section {
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ink-line);
+}
+
+.pinned-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pinned-header h3 {
+  font-family: 'Cinzel', serif;
+  font-size: 1.05rem;
+  color: var(--gold-bright);
+  margin: 0;
+}
+
 .result-summary { margin-bottom: 10px; }
 
 .result-count {
@@ -449,10 +469,17 @@ main { padding: 0; }
 .cocktail-card.is-clickable { cursor: pointer; }
 .cocktail-card.is-clickable:hover { border-color: var(--gold); }
 
-.card-favorite-btn {
+.card-top-actions {
   position: absolute;
   top: -8px;
   right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.card-favorite-btn,
+.card-pin-btn {
   background: var(--paper);
   border: none;
   color: var(--gold);
@@ -463,8 +490,24 @@ main { padding: 0; }
   border-radius: 50%;
 }
 
-.card-favorite-btn:hover { color: var(--gold-bright); }
+.card-favorite-btn:hover, .card-pin-btn:hover { color: var(--gold-bright); }
 .card-favorite-btn.is-active { color: var(--gold); }
+
+.card-pin-btn {
+  color: var(--paper-dim);
+  font-size: 1.15rem;
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.card-pin-btn.is-active {
+  filter: none;
+  opacity: 1;
+}
+
+.cocktail-card.is-pin-greyed {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
 
 .card-tab {
   position: absolute;
@@ -1072,6 +1115,34 @@ body.modal-open { overflow: hidden; }
   border-radius: var(--radius);
   background: var(--paper-dim);
   color: var(--ink);
+}
+
+/* Custom replacement for native <datalist> filtering (inconsistent
+   across browsers — Safari in particular shows every option without
+   narrowing as you type). Positioned via JS (wireLiveSuggestions),
+   appended to <body> so it floats above the form regardless of where
+   its input sits. */
+.live-suggest-box {
+  position: fixed;
+  z-index: 200;
+  background: var(--paper);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.live-suggest-item {
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.live-suggest-item:hover,
+.live-suggest-item.is-active {
+  background: var(--gold);
 }
 
 .glass-field-row {

@@ -182,6 +182,7 @@ function cocktailToRow(cocktail) {
 }
 
 const UNIT_STORAGE_KEY = 'barledger.unit.v1'; // display preference only — kept per-device on purpose
+const PINNED_STORAGE_KEY = 'barledger.pinnedCocktails.v1'; // shortlist for comparing — per-device, persists until manually reset
 
 /* ---------------------------------------------------------
    Seed data — replace / extend freely from the Add Cocktail tab
@@ -292,6 +293,7 @@ const state = {
   editingCategoryKey: null,  // category key currently expanded for rename/recolor in the shelf manager, or null
   editingCategoryDraftColor: null, // color picked so far in that panel, before Save
   editingShelfItemKey: null, // ingredient-name key currently expanded for rename in the shelf manager, or null
+  pinnedIds: new Set(),      // cocktail ids pinned for shortlisting/comparing — shared between Browse and My Shelf
 };
 
 // Reserved rail key for the pinned "★ Favorites" entry — distinct from any
@@ -363,6 +365,53 @@ async function loadState() {
 
 function saveUnit() {
   localStorage.setItem(UNIT_STORAGE_KEY, state.unit);
+}
+
+// Pinned cocktails — a local shortlist for comparing options, shared
+// between Browse and My Shelf, kept on this device only until the user
+// clears it (no Supabase sync: it's a scratch tool, not collection data).
+function loadPinnedIds() {
+  try {
+    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch (err) {
+    return new Set();
+  }
+}
+
+function savePinnedIds() {
+  try {
+    localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(Array.from(state.pinnedIds)));
+  } catch (err) {
+    // Private browsing / storage disabled / quota — pins just won't survive a reload.
+  }
+}
+
+function isPinned(id) {
+  return state.pinnedIds.has(id);
+}
+
+function togglePinned(cocktail) {
+  if (state.pinnedIds.has(cocktail.id)) state.pinnedIds.delete(cocktail.id);
+  else state.pinnedIds.add(cocktail.id);
+  savePinnedIds();
+  renderBrowse();
+  renderShelf();
+  refreshModalIfShowing(cocktail.id);
+}
+
+function clearAllPins() {
+  if (state.pinnedIds.size === 0) return;
+  state.pinnedIds.clear();
+  savePinnedIds();
+  renderBrowse();
+  renderShelf();
+}
+
+function wirePins() {
+  document.getElementById('clear-pins-browse').addEventListener('click', clearAllPins);
+  document.getElementById('clear-pins-shelf').addEventListener('click', clearAllPins);
 }
 
 async function insertCocktailRemote(cocktail) {
@@ -740,6 +789,24 @@ function collectIngredientNames() {
   return Array.from(seen).sort((a, b) => a.localeCompare(b));
 }
 
+// The category already on record for a given ingredient name, wherever
+// it's been used as a primary "on my shelf" ingredient or one of its
+// alternatives (first match wins) — feeds the alt-name autofill in
+// createAlternativeRow, so picking an existing bottle as an alternative
+// doesn't also require retyping which shelf/category it's already in.
+function findKnownIngredientCategory(name) {
+  const key = normalize(name);
+  if (!key) return null;
+  for (const c of state.cocktails) {
+    for (const ing of getBaseIngredients(c)) {
+      for (const variant of ingredientVariants(ing)) {
+        if (variant.category && normalize(variant.name) === key) return variant.category;
+      }
+    }
+  }
+  return null;
+}
+
 // Renames a category (every base ingredient tagged with it, on every
 // cocktail) and/or gives it a chosen color. A rename that collides with
 // an existing different category merges into it — confirmed first, since
@@ -805,7 +872,6 @@ async function saveCategoryEdit(oldKey, oldLabel, newLabelRaw, newColor) {
   state.editingCategoryDraftColor = null;
 
   updateCategoryDatalist();
-  updateIngredientDatalist();
   renderBrowse();
   renderShelfManager();
   renderShelf();
@@ -868,7 +934,6 @@ async function saveShelfItemRename(oldKey, oldName, newNameRaw) {
   // the edit panel for a given item.
   state.editingShelfItemKey = null;
 
-  updateIngredientDatalist();
   renderBrowse();
   renderShelfManager();
   renderShelf();
@@ -1029,12 +1094,12 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
    Rendering: cocktail card
 --------------------------------------------------------- */
 function renderCard(cocktail, unitMode, opts) {
-  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys } = opts;
+  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys, showPin, pinGreyedOut } = opts;
   // Either a single key (one-away rows) or several (the best-pair row,
   // where a card might still need one or both of the pair's bottles).
   const highlightKeys = missingHighlightKeys || (missingHighlightKey ? [missingHighlightKey] : []);
   const card = document.createElement('article');
-  card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable');
+  card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable') + (pinGreyedOut ? ' is-pin-greyed' : '');
   const tabLabel = primaryTabLabel(cocktail);
   card.style.setProperty('--tab-color', categoryColorFor(tabLabel));
 
@@ -1045,6 +1110,21 @@ function renderCard(cocktail, unitMode, opts) {
   tab.textContent = tabLabel;
   card.appendChild(tab);
 
+  const topActions = document.createElement('div');
+  topActions.className = 'card-top-actions';
+
+  if (showPin) {
+    const pinned = isPinned(cocktail.id);
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'card-pin-btn' + (pinned ? ' is-active' : '');
+    pinBtn.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin for comparison');
+    pinBtn.setAttribute('aria-pressed', String(pinned));
+    pinBtn.textContent = '📌';
+    pinBtn.addEventListener('click', () => togglePinned(cocktail));
+    topActions.appendChild(pinBtn);
+  }
+
   const favBtn = document.createElement('button');
   favBtn.type = 'button';
   favBtn.className = 'card-favorite-btn' + (cocktail.isFavorite ? ' is-active' : '');
@@ -1052,7 +1132,9 @@ function renderCard(cocktail, unitMode, opts) {
   favBtn.setAttribute('aria-pressed', String(!!cocktail.isFavorite));
   favBtn.textContent = cocktail.isFavorite ? '★' : '☆';
   favBtn.addEventListener('click', () => toggleFavorite(cocktail));
-  card.appendChild(favBtn);
+  topActions.appendChild(favBtn);
+
+  card.appendChild(topActions);
 
   if (missingBottleLabel) {
     const missingTag = document.createElement('p');
@@ -1253,8 +1335,8 @@ function renderCard(cocktail, unitMode, opts) {
 
   if (!inModal) {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn')) return;
-      openCocktailModal(cocktail, { showAvailability });
+      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn')) return;
+      openCocktailModal(cocktail, { showAvailability, showPin });
     });
   }
 
@@ -1503,7 +1585,7 @@ function openVariantCardsModal(original, variants) {
   for (const c of variants) {
     const card = renderCard(c, state.unit, { showAvailability: false });
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn')) return;
+      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn')) return;
       closeBottleModal();
     });
     grid.appendChild(card);
@@ -1572,6 +1654,33 @@ function renderSearchEmptyState(el, query, defaultMessage, onClear) {
   el.appendChild(btn);
 }
 
+// Pinned cocktails always show, in their own row above the main grid —
+// on both Browse and My Shelf, so they stay reachable while searching,
+// switching category tabs, or filtering by Made/Unmade. Greyed out when
+// they wouldn't otherwise appear in the current filtered results below
+// (a clear "this is outside what you're currently looking at" signal),
+// and — on My Shelf only — also greyed when not currently makeable.
+function renderPinnedRow(sectionId, gridId, matchesCurrentFilters, greyIfNotMakeable) {
+  const section = document.getElementById(sectionId);
+  const grid = document.getElementById(gridId);
+  grid.innerHTML = '';
+  const pinned = state.cocktails.filter(c => state.pinnedIds.has(c.id)).sort(compareCocktails);
+  if (pinned.length === 0) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  for (const c of pinned) {
+    const outOfFilter = !matchesCurrentFilters(c);
+    const notMakeable = greyIfNotMakeable && !isMakeable(c);
+    grid.appendChild(renderCard(c, state.unit, {
+      showAvailability: true,
+      showPin: true,
+      pinGreyedOut: outOfFilter || notMakeable,
+    }));
+  }
+}
+
 function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
     state.browseCategory = key;
@@ -1581,14 +1690,17 @@ function renderBrowse() {
   syncMadeFilterToggle('made-filter-browse', state.browseMadeFilter);
   document.getElementById('count-browse').textContent = browseCountText();
 
+  const matchesCurrentFilters = (c) =>
+    cocktailMatchesCategory(c, state.browseCategory) &&
+    cocktailMatchesSearch(c, state.browseSearch) &&
+    cocktailMatchesMadeFilter(c, state.browseMadeFilter);
+  renderPinnedRow('pinned-section-browse', 'pinned-grid-browse', matchesCurrentFilters, false);
+
   const grid = document.getElementById('browse-grid');
   const empty = document.getElementById('browse-empty');
   grid.innerHTML = '';
 
-  const matches = state.cocktails
-    .filter(c => cocktailMatchesCategory(c, state.browseCategory))
-    .filter(c => cocktailMatchesSearch(c, state.browseSearch))
-    .filter(c => cocktailMatchesMadeFilter(c, state.browseMadeFilter));
+  const matches = state.cocktails.filter(matchesCurrentFilters);
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
@@ -1601,7 +1713,7 @@ function renderBrowse() {
   } else {
     empty.hidden = true;
     for (const c of matches) {
-      grid.appendChild(renderCard(c, state.unit, { showAvailability: true }));
+      grid.appendChild(renderCard(c, state.unit, { showAvailability: true, showPin: true }));
     }
   }
 }
@@ -1978,15 +2090,18 @@ function renderShelf() {
   document.getElementById('count-shelf').textContent = shelfCountText();
   updateNextBottlesIndicators();
 
+  const matchesCurrentFilters = (c) =>
+    cocktailMatchesCategory(c, state.shelfCategory) &&
+    cocktailMatchesSearch(c, state.shelfSearch) &&
+    cocktailMatchesMadeFilter(c, state.shelfMadeFilter);
+  renderPinnedRow('pinned-section-shelf', 'pinned-grid-shelf', matchesCurrentFilters, true);
+
   const grid = document.getElementById('shelf-grid');
   const empty = document.getElementById('shelf-empty');
   grid.innerHTML = '';
 
   const makeable = state.cocktails.filter(isMakeable);
-  const matches = makeable
-    .filter(c => cocktailMatchesCategory(c, state.shelfCategory))
-    .filter(c => cocktailMatchesSearch(c, state.shelfSearch))
-    .filter(c => cocktailMatchesMadeFilter(c, state.shelfMadeFilter));
+  const matches = makeable.filter(matchesCurrentFilters);
   matches.sort(compareCocktails);
 
   if (matches.length === 0) {
@@ -1999,7 +2114,7 @@ function renderShelf() {
   } else {
     empty.hidden = true;
     for (const c of matches) {
-      grid.appendChild(renderCard(c, state.unit, { showAvailability: false }));
+      grid.appendChild(renderCard(c, state.unit, { showAvailability: false, showPin: true }));
     }
   }
 }
@@ -2596,6 +2711,96 @@ function wireGlassField() {
   document.getElementById('field-glass-type').addEventListener('change', updateGlassPreview);
 }
 
+// A small custom suggestions dropdown for an ingredient-name field,
+// filtering live as you type — replaces relying on native <datalist>
+// filtering, which isn't consistent across browsers (Safari in
+// particular shows every option without narrowing). `getOptions()` is
+// called fresh on every keystroke so it reflects anything typed
+// elsewhere in the form since the dropdown was last opened.
+function wireLiveSuggestions(input, getOptions) {
+  const box = document.createElement('div');
+  box.className = 'live-suggest-box';
+  box.hidden = true;
+  document.body.appendChild(box);
+
+  let items = [];
+  let activeIndex = -1;
+
+  function close() {
+    box.hidden = true;
+    box.innerHTML = '';
+    items = [];
+    activeIndex = -1;
+  }
+
+  function position() {
+    const r = input.getBoundingClientRect();
+    box.style.left = `${r.left}px`;
+    box.style.top = `${r.bottom}px`;
+    box.style.width = `${r.width}px`;
+  }
+
+  function setActive(index) {
+    activeIndex = index;
+    Array.from(box.children).forEach((el, i) => el.classList.toggle('is-active', i === activeIndex));
+  }
+
+  function choose(text) {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+  }
+
+  function renderMatches() {
+    const q = input.value.trim().toLowerCase();
+    if (!q) { close(); return; }
+    const matches = getOptions().filter(o => o.toLowerCase().includes(q) && o.toLowerCase() !== q).slice(0, 8);
+    if (matches.length === 0) { close(); return; }
+    items = matches;
+    box.innerHTML = '';
+    for (const text of items) {
+      const row = document.createElement('div');
+      row.className = 'live-suggest-item';
+      row.textContent = text;
+      row.addEventListener('mousedown', (e) => { e.preventDefault(); choose(text); });
+      box.appendChild(row);
+    }
+    position();
+    box.hidden = false;
+    setActive(-1);
+  }
+
+  input.addEventListener('input', renderMatches);
+  input.addEventListener('focus', renderMatches);
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(activeIndex + 1, items.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(activeIndex - 1, 0)); }
+    else if (e.key === 'Enter' && activeIndex >= 0) { e.preventDefault(); choose(items[activeIndex]); }
+    else if (e.key === 'Escape') close();
+  });
+
+  // Stashed on the input (not just returned) so a row containing several
+  // live-suggest inputs — an ingredient row nests its alternatives' own
+  // name fields — can look them all up and clean up in one sweep when
+  // the whole row is removed. See removeLiveSuggestBoxes.
+  input._liveSuggestBox = box;
+}
+
+// Removes the floating suggestion box(es) for every live-suggest input
+// inside `container` (including the container itself, if it is one) —
+// call this when removing a row, since those boxes live in <body>, not
+// inside the row, and wouldn't otherwise be cleaned up with it.
+function removeLiveSuggestBoxes(container) {
+  const inputs = container.matches('.ing-name, .ing-alt-name')
+    ? [container]
+    : Array.from(container.querySelectorAll('.ing-name, .ing-alt-name'));
+  for (const input of inputs) {
+    if (input._liveSuggestBox) input._liveSuggestBox.remove();
+  }
+}
+
 // One alternative name a slot will also accept (e.g. "Vanilla Vodka" next
 // to a primary "Vodka") — only ever shown/read while that slot is marked
 // "on my shelf", same as the primary's own category field.
@@ -2604,11 +2809,27 @@ function createAlternativeRow(prefill) {
   const row = document.createElement('div');
   row.className = 'ingredient-alt-row';
   row.innerHTML = `
-    <input type="text" class="ing-alt-name" list="ingredient-datalist" placeholder="Alternative name (e.g. Vanilla Vodka)" value="${data.name ? data.name.replace(/"/g, '&quot;') : ''}" />
+    <input type="text" class="ing-alt-name" autocomplete="off" placeholder="Alternative name (e.g. Vanilla Vodka)" value="${data.name ? data.name.replace(/"/g, '&quot;') : ''}" />
     <input type="text" class="ing-alt-category" list="category-datalist" placeholder="Category" value="${data.category ? data.category.replace(/"/g, '&quot;') : ''}" />
     <button type="button" class="alt-remove" title="Remove alternative">&times;</button>
   `;
-  row.querySelector('.alt-remove').addEventListener('click', () => row.remove());
+  const altNameInput = row.querySelector('.ing-alt-name');
+  wireLiveSuggestions(altNameInput, collectIngredientNames);
+  row.querySelector('.alt-remove').addEventListener('click', () => { removeLiveSuggestBoxes(row); row.remove(); });
+
+  // Selecting an existing ingredient as the alternative (exact match,
+  // from typing it out or picking it from the suggestions dropdown)
+  // prefills the category it's already tracked under elsewhere, same
+  // shelf/category it would already belong to — only while the category
+  // field is still empty, so it never overwrites something the user
+  // already typed.
+  const altCategoryInput = row.querySelector('.ing-alt-category');
+  altNameInput.addEventListener('input', () => {
+    if (altCategoryInput.value.trim()) return;
+    const known = findKnownIngredientCategory(altNameInput.value);
+    if (known) altCategoryInput.value = known;
+  });
+
   return row;
 }
 
@@ -2621,7 +2842,7 @@ function createIngredientRow(prefill) {
       <span class="drag-handle" title="Drag to reorder" aria-hidden="true">&#x283F;</span>
       <input type="number" class="ing-amount" step="0.125" min="0" placeholder="2" value="${data.amount !== '' && data.amount !== undefined ? data.amount : ''}" required />
       <select class="ing-unit">${unitOptionsHtml(data.unit || 'oz')}</select>
-      <input type="text" class="ing-name" list="ingredient-datalist" placeholder="Ingredient name" value="${data.name ? data.name.replace(/"/g, '&quot;') : ''}" required />
+      <input type="text" class="ing-name" autocomplete="off" placeholder="Ingredient name" value="${data.name ? data.name.replace(/"/g, '&quot;') : ''}" required />
       <button type="button" class="row-remove" title="Remove ingredient">&times;</button>
     </div>
     <div class="ingredient-row-extra">
@@ -2639,6 +2860,8 @@ function createIngredientRow(prefill) {
   const altsContainer = wrapper.querySelector('.ingredient-alternatives');
   const altRowsContainer = wrapper.querySelector('.ingredient-alt-rows');
 
+  wireLiveSuggestions(wrapper.querySelector('.ing-name'), collectIngredientNames);
+
   for (const alt of (data.alternatives || [])) {
     altRowsContainer.appendChild(createAlternativeRow(alt));
   }
@@ -2653,7 +2876,7 @@ function createIngredientRow(prefill) {
   });
   wrapper.querySelector('.row-remove').addEventListener('click', () => {
     const rows = document.querySelectorAll('#ingredient-rows .ingredient-row-wrapper');
-    if (rows.length > 1) wrapper.remove();
+    if (rows.length > 1) { removeLiveSuggestBoxes(wrapper); wrapper.remove(); }
     updateVariantOfHint(); // removing a row doesn't fire input/change itself
   });
   wireIngredientRowDrag(wrapper);
@@ -2708,6 +2931,7 @@ function wireIngredientRowDrag(wrapper) {
 
 function resetIngredientRows() {
   const container = document.getElementById('ingredient-rows');
+  removeLiveSuggestBoxes(container);
   container.innerHTML = '';
   container.appendChild(createIngredientRow());
   container.appendChild(createIngredientRow());
@@ -2716,11 +2940,6 @@ function resetIngredientRows() {
 function updateCategoryDatalist() {
   const datalist = document.getElementById('category-datalist');
   datalist.innerHTML = collectCategories().map(c => `<option value="${c.label.replace(/"/g, '&quot;')}"></option>`).join('');
-}
-
-function updateIngredientDatalist() {
-  const datalist = document.getElementById('ingredient-datalist');
-  datalist.innerHTML = collectIngredientNames().map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
 }
 
 /* ---------------------------------------------------------
@@ -2962,6 +3181,7 @@ function startEdit(cocktail) {
   updateGlassPreview();
 
   const rowsContainer = document.getElementById('ingredient-rows');
+  removeLiveSuggestBoxes(rowsContainer);
   rowsContainer.innerHTML = '';
   const ingredients = cocktail.ingredients.length ? cocktail.ingredients : [{}];
   for (const ing of ingredients) {
@@ -3050,7 +3270,6 @@ async function deleteCocktail(id) {
   }
   if (state.editingId === id) cancelEdit();
   updateCategoryDatalist();
-  updateIngredientDatalist();
   updateVariantOfDatalist();
   renderBrowse();
   renderShelfManager();
@@ -3196,7 +3415,6 @@ function wireAddForm() {
     }
 
     updateCategoryDatalist();
-    updateIngredientDatalist();
     updateVariantOfDatalist();
     renderBrowse();
     renderShelfManager();
@@ -3331,7 +3549,6 @@ function wireExportImport() {
       }
 
       updateCategoryDatalist();
-      updateIngredientDatalist();
       updateVariantOfDatalist();
       renderBrowse();
       renderShelfManager();
@@ -3360,9 +3577,10 @@ async function init() {
   resetIngredientRows();
   resetGlassField();
   wireQuiz();
+  wirePins();
+  state.pinnedIds = loadPinnedIds();
   await loadState();
   updateCategoryDatalist();
-  updateIngredientDatalist();
   updateVariantOfDatalist();
   renderBrowse();
   renderShelfManager();
