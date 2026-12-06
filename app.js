@@ -466,31 +466,100 @@ function oneBottleAwaySlot(cocktail) {
   return missing.length === 1 ? missing[0] : null;
 }
 
-// Every one-bottle-away cocktail, grouped by the "bottle" you'd need to
-// buy — the main ingredient name of its single missing slot. The same
-// bottle never appears twice even if different cocktails' slots list
-// slightly different alternatives: the label is the union of every
-// alternative seen for that main name. Sorted by how many cocktails it
-// unlocks (highest first), then alphabetically.
+// Groups ingredient names that are genuinely the same bottle under two
+// different labels — e.g. some recipes call for "Champagne" with
+// "Prosecco" as the alternative, others call for "Prosecco" with
+// "Champagne" as the alternative. Only merges a pair when that usage is
+// *symmetric* (each one is listed as the other's alternative somewhere) —
+// a one-off substitution like Gin-with-Vodka-as-alternative in a single
+// recipe does NOT merge Gin and Vodka into one bottle, since nothing
+// elsewhere calls for Vodka with Gin as its alternative. Returns
+// `find(normalizedName)` -> a stable root key, and `displayNamesFor(root)`
+// -> the Set of every display-cased name sharing that root.
+function buildBottleEquivalenceGroups() {
+  const adjacency = new Map(); // normalized name -> Set of normalized names it lists as alternatives
+  const displayNames = new Map(); // normalized name -> display-cased name (first seen)
+  const remember = (name) => {
+    const key = normalize(name);
+    if (!displayNames.has(key)) displayNames.set(key, name);
+    return key;
+  };
+  for (const c of state.cocktails) {
+    for (const slot of shelfSlots(c)) {
+      const pKey = remember(slot.name);
+      for (const alt of (slot.alternatives || [])) {
+        if (!alt.name) continue;
+        const aKey = remember(alt.name);
+        if (!adjacency.has(pKey)) adjacency.set(pKey, new Set());
+        adjacency.get(pKey).add(aKey);
+      }
+    }
+  }
+
+  const parent = new Map();
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x);
+    while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); }
+    return x;
+  };
+  const union = (a, b) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  for (const [a, alts] of adjacency) {
+    for (const b of alts) {
+      if (adjacency.has(b) && adjacency.get(b).has(a)) union(a, b);
+    }
+  }
+
+  const namesByRoot = new Map(); // root -> Set<display name>
+  const keysByRoot = new Map(); // root -> Set<normalized key>
+  for (const key of displayNames.keys()) {
+    const root = find(key);
+    if (!namesByRoot.has(root)) { namesByRoot.set(root, new Set()); keysByRoot.set(root, new Set()); }
+    namesByRoot.get(root).add(displayNames.get(key));
+    keysByRoot.get(root).add(key);
+  }
+  return {
+    find,
+    namesFor: (root) => Array.from(namesByRoot.get(root) || []),
+    keysFor: (root) => Array.from(keysByRoot.get(root) || []),
+  };
+}
+
+// A stable id for a merged bottle group, for data-bottle-key sync across
+// every place it's rendered (one-away row, compact list, most-used row).
+function bottleGroupKey(keys) {
+  return keys.slice().sort().join('+');
+}
+
+// Every one-bottle-away cocktail, grouped by the bottle you'd need to
+// buy — merging names that are genuinely the same bottle (see
+// buildBottleEquivalenceGroups) so "buy Champagne or Prosecco" shows up
+// as one row with the true combined count, not split across two. Sorted
+// by how many cocktails it unlocks (highest first), then alphabetically.
 function collectOneBottleAway() {
-  const groups = new Map(); // normalized main name -> { name, alternatives: Set, cocktails: [] }
+  const equiv = buildBottleEquivalenceGroups();
+  const buckets = new Map(); // root -> cocktail[]
   for (const c of state.cocktails) {
     const slot = oneBottleAwaySlot(c);
     if (!slot) continue;
-    const key = normalize(slot.name);
-    if (!groups.has(key)) groups.set(key, { key, name: slot.name, alternatives: new Set(), cocktails: [] });
-    const g = groups.get(key);
-    for (const alt of (slot.alternatives || [])) {
-      if (alt.name) g.alternatives.add(alt.name);
-    }
-    g.cocktails.push(c);
+    const root = equiv.find(normalize(slot.name));
+    if (!buckets.has(root)) buckets.set(root, []);
+    buckets.get(root).push(c);
   }
-  const list = Array.from(groups.values()).map(g => ({
-    key: g.key,
-    name: g.name,
-    label: g.name + Array.from(g.alternatives).map(a => ` or ${a}`).join(''),
-    cocktails: g.cocktails.slice().sort(compareCocktails),
-  }));
+  const list = Array.from(buckets.entries()).map(([root, cocktails]) => {
+    const names = equiv.namesFor(root);
+    const keys = equiv.keysFor(root);
+    return {
+      key: bottleGroupKey(keys),
+      keys,
+      name: names[0],
+      allNames: names,
+      label: names.join(' or '),
+      cocktails: cocktails.slice().sort(compareCocktails),
+    };
+  });
   list.sort((a, b) => b.cocktails.length - a.cocktails.length || a.name.localeCompare(b.name));
   return list;
 }
@@ -1319,28 +1388,33 @@ function makeCocktailNameLink(cocktail) {
   return link;
 }
 
-// Only ever considers this bottle as a slot's *main* ingredient — never
-// as an alternative. Alternatives never "unlock" anything on their own;
-// a cocktail that's already makeable thanks to an owned alternative shows
-// up under the slot's actual main ingredient's own overlay instead, in
-// "Making with a substitute".
-function categorizeBottleOverlay(key) {
+// `keys` is one normalized name or an array (a merged group like
+// Champagne/Prosecco shares one overlay). Only ever considers this
+// bottle as a slot's *main* ingredient — never as an alternative.
+// Alternatives never "unlock" anything on their own; a cocktail that's
+// already makeable thanks to an owned alternative shows up under the
+// slot's actual main ingredient's own overlay instead, in "Making with
+// a substitute" — unless that "alternative" is itself just another name
+// for this same merged bottle, in which case owning it means you simply
+// already have this bottle, full stop.
+function categorizeBottleOverlay(keys) {
+  const keyList = Array.isArray(keys) ? keys : [keys];
   const unlockedAlone = [];
   const needsOthers = [];
   const withSubstitute = [];
   for (const c of state.cocktails) {
-    const slot = shelfSlots(c).find(s => normalize(s.name) === key);
+    const slot = shelfSlots(c).find(s => keyList.includes(normalize(s.name)));
     if (!slot) continue;
     if (isSlotCovered(slot)) {
       // Covered either because the user now owns this exact bottle (not
       // interesting here — they already have it) or via an alternative.
-      if (!state.shelf[key] && isMakeable(c)) {
+      if (!keyList.some(k => state.shelf[k]) && isMakeable(c)) {
         const owned = (slot.alternatives || []).find(alt => state.shelf[normalize(alt.name)]);
         withSubstitute.push({ cocktail: c, substituteName: owned ? owned.name : '' });
       }
       continue;
     }
-    const others = missingBaseIngredients(c).filter(s => normalize(s.name) !== key).map(s => s.name);
+    const others = missingBaseIngredients(c).filter(s => !keyList.includes(normalize(s.name))).map(s => s.name);
     if (others.length === 0) unlockedAlone.push({ cocktail: c });
     else needsOthers.push({ cocktail: c, others });
   }
@@ -1378,7 +1452,7 @@ function renderBottleOverlayGroup(container, heading, items, buildDetail) {
   container.appendChild(section);
 }
 
-function renderBottleOverlayContent(key, label) {
+function renderBottleOverlayContent(keys, label) {
   const slotEl = document.getElementById('bottle-modal-slot');
   slotEl.innerHTML = '';
   const heading = document.createElement('h2');
@@ -1386,7 +1460,7 @@ function renderBottleOverlayContent(key, label) {
   heading.textContent = label;
   slotEl.appendChild(heading);
 
-  const { unlockedAlone, needsOthers, withSubstitute } = categorizeBottleOverlay(key);
+  const { unlockedAlone, needsOthers, withSubstitute } = categorizeBottleOverlay(keys);
   if (unlockedAlone.length === 0 && needsOthers.length === 0 && withSubstitute.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'bottle-modal-empty';
@@ -1400,12 +1474,12 @@ function renderBottleOverlayContent(key, label) {
   renderBottleOverlayGroup(slotEl, 'Making with a substitute', withSubstitute, (item) => item.substituteName ? `using ${item.substituteName}` : '');
 }
 
-function openBottleModal(key, label) {
+function openBottleModal(keys, label) {
   activeBottleModal = true;
   const dialog = document.getElementById('bottle-modal-dialog');
   dialog.classList.remove('is-card-view');
   dialog.setAttribute('aria-label', label);
-  renderBottleOverlayContent(key, label);
+  renderBottleOverlayContent(keys, label);
   document.getElementById('bottle-modal-overlay').hidden = false;
   document.body.classList.add('modal-open');
 }
@@ -1462,7 +1536,7 @@ function wireBottleModal() {
 // the overlay above. preventDefault/stopPropagation because this often
 // sits inside a <summary> (one-away row), whose native click would
 // otherwise also toggle the row open/closed.
-function makeBottleNameButton(label, key) {
+function makeBottleNameButton(label, keys) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'bottle-name bottle-name-link';
@@ -1470,7 +1544,7 @@ function makeBottleNameButton(label, key) {
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openBottleModal(key, label);
+    openBottleModal(keys, label);
   });
   return btn;
 }
@@ -1944,26 +2018,30 @@ function setGotItButtonVisual(btn, isAdded) {
   btn.setAttribute('aria-pressed', String(isAdded));
 }
 
-// Ticks/unticks a bottle's main ingredient on the shelf in place (same
-// optimistic-save pattern as the shelf-manager's own toggle), updates
-// every "Got it"/"Added · Undo?" button for this exact bottle wherever it
-// appears on the page, and refreshes Browse/My Shelf/the shelf manager —
-// but deliberately never Next Bottles' own rows (see above).
-async function toggleBottleGotInPlace(bottleName) {
-  const key = normalize(bottleName);
-  const newVal = !state.shelf[key];
-  state.shelf[key] = newVal;
-  document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+// Ticks/unticks a bottle (or, for a merged group like Champagne/Prosecco,
+// every name in it at once — see buildBottleEquivalenceGroups) on the
+// shelf in place, same optimistic-save pattern as the shelf-manager's
+// own toggle. Updates every "Got it"/"Added · Undo?" button for this
+// exact bottle or group wherever it appears, and refreshes Browse/My
+// Shelf/the shelf manager — but deliberately never Next Bottles' own
+// rows (see above). `names` is one display name or an array of them.
+async function toggleBottleGotInPlace(names) {
+  const list = Array.isArray(names) ? names : [names];
+  const keys = list.map(normalize);
+  const groupKey = bottleGroupKey(keys);
+  const newVal = !keys.some(k => state.shelf[k]);
+  for (const k of keys) state.shelf[k] = newVal;
+  document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(groupKey)}"]`)
     .forEach(btn => setGotItButtonVisual(btn, newVal));
   renderBrowse();
   renderShelfManager();
   renderShelf();
   try {
-    await upsertShelfRemote(key, newVal);
+    await Promise.all(keys.map(k => upsertShelfRemote(k, newVal)));
   } catch (err) {
     console.error('Failed to save shelf toggle:', err);
-    state.shelf[key] = !newVal;
-    document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(key)}"]`)
+    for (const k of keys) state.shelf[k] = !newVal;
+    document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(groupKey)}"]`)
       .forEach(btn => setGotItButtonVisual(btn, !newVal));
     renderBrowse();
     renderShelfManager();
@@ -1972,17 +2050,19 @@ async function toggleBottleGotInPlace(bottleName) {
   }
 }
 
-function makeGotItButton(bottleName) {
-  const key = normalize(bottleName);
+function makeGotItButton(names) {
+  const list = Array.isArray(names) ? names : [names];
+  const keys = list.map(normalize);
+  const groupKey = bottleGroupKey(keys);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'ghost-btn got-it-btn';
-  btn.dataset.bottleKey = key;
-  setGotItButtonVisual(btn, !!state.shelf[key]);
+  btn.dataset.bottleKey = groupKey;
+  setGotItButtonVisual(btn, keys.some(k => state.shelf[k]));
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    toggleBottleGotInPlace(bottleName);
+    toggleBottleGotInPlace(list);
   });
   return btn;
 }
@@ -1995,7 +2075,7 @@ function renderOneAwayRow(group) {
   details.className = 'one-away-details';
   const summary = document.createElement('summary');
 
-  summary.appendChild(makeBottleNameButton(group.label, group.key));
+  summary.appendChild(makeBottleNameButton(group.label, group.keys));
 
   const badge = document.createElement('span');
   badge.className = 'unlocks-badge';
@@ -2017,13 +2097,13 @@ function renderOneAwayRow(group) {
   for (const c of group.cocktails) {
     body.appendChild(renderCard(c, state.unit, {
       showAvailability: false,
-      missingHighlightKey: group.key,
+      missingHighlightKeys: group.keys,
       missingBottleLabel: group.label,
     }));
   }
   details.appendChild(body);
   row.appendChild(details);
-  row.appendChild(makeGotItButton(group.name));
+  row.appendChild(makeGotItButton(group.allNames));
   return row;
 }
 
@@ -2033,13 +2113,13 @@ function renderUnlocksOneItem(group) {
 
   const text = document.createElement('span');
   text.className = 'unlocks-one-text';
-  text.appendChild(makeBottleNameButton(group.label, group.key));
+  text.appendChild(makeBottleNameButton(group.label, group.keys));
   text.appendChild(document.createTextNode(' → '));
   const cocktailLink = makeCocktailNameLink(group.cocktails[0]);
   cocktailLink.classList.add('unlocks-one-cocktail');
   text.appendChild(cocktailLink);
   item.appendChild(text);
-  item.appendChild(makeGotItButton(group.name));
+  item.appendChild(makeGotItButton(group.allNames));
   return item;
 }
 
@@ -2177,31 +2257,42 @@ function renderBestPairFromSnapshot(pair) {
   container.appendChild(renderBestPairRow(pair));
 }
 
-// Every shelf ingredient not currently ticked, ranked by how many
-// cocktails use it as a slot's *main* ingredient (never just as an
-// alternative) — see collectMostUsedMissing's own comments for the
-// substitute-vs-straight-away distinction.
+// Every shelf bottle not currently ticked, ranked by how many cocktails
+// use it as a slot's *main* ingredient (never just as an alternative) —
+// see collectMostUsedMissing's own comments for the substitute-vs-
+// straight-away distinction. Merges names that are genuinely the same
+// bottle under two labels (see buildBottleEquivalenceGroups), so owning
+// either one counts as "you have it" rather than splitting into two
+// separate entries each showing the other as a "substitute".
 function collectMostUsedMissing() {
-  const stats = new Map(); // key -> { name, cocktails: [] }
+  const equiv = buildBottleEquivalenceGroups();
+  const buckets = new Map(); // root -> cocktail[]
   for (const c of state.cocktails) {
     for (const slot of shelfSlots(c)) {
-      const key = normalize(slot.name);
-      if (state.shelf[key]) continue; // only bottles you don't have
-      if (!stats.has(key)) stats.set(key, { key, name: slot.name, cocktails: [] });
-      stats.get(key).cocktails.push(c);
+      const root = equiv.find(normalize(slot.name));
+      if (equiv.keysFor(root).some(k => state.shelf[k])) continue; // you already have this bottle
+      if (!buckets.has(root)) buckets.set(root, []);
+      buckets.get(root).push(c);
     }
   }
-  const list = Array.from(stats.values()).map(s => ({
-    key: s.key,
-    name: s.name,
-    cocktails: s.cocktails.slice().sort(compareCocktails),
-    n: s.cocktails.length,
-    // How many of these would newly become makeable from ticking just
-    // this one bottle, versus how many already are (via a substitute
-    // alternative) despite this exact bottle being unticked.
-    m: countNewlyMakeableIfTicked([s.key]),
-    substituteCount: s.cocktails.filter(isMakeable).length,
-  }));
+  const list = Array.from(buckets.entries()).map(([root, cocktails]) => {
+    const keys = equiv.keysFor(root);
+    const names = equiv.namesFor(root);
+    return {
+      key: bottleGroupKey(keys),
+      keys,
+      name: names[0],
+      allNames: names,
+      label: names.join(' or '),
+      cocktails: cocktails.slice().sort(compareCocktails),
+      n: cocktails.length,
+      // How many of these would newly become makeable from ticking just
+      // this bottle (or group), versus how many already are (via some
+      // other, non-equivalent substitute) despite it being unticked.
+      m: countNewlyMakeableIfTicked(keys),
+      substituteCount: cocktails.filter(isMakeable).length,
+    };
+  });
   list.sort((a, b) => b.n - a.n || b.m - a.m || a.name.localeCompare(b.name));
   return list;
 }
@@ -2215,7 +2306,7 @@ function renderMostUsedRow(item) {
 
   const text = document.createElement('span');
   text.className = 'most-used-text';
-  text.appendChild(makeBottleNameButton(item.name, item.key));
+  text.appendChild(makeBottleNameButton(item.label, item.keys));
   let rest = ` · in ${item.n} ${item.n === 1 ? 'cocktail' : 'cocktails'} · ${item.m} makeable straight away`;
   if (item.substituteCount > 0) {
     rest += ` · ${item.substituteCount} you're making with a substitute`;
@@ -2232,7 +2323,7 @@ function renderMostUsedRow(item) {
   textWrap.appendChild(names);
 
   row.appendChild(textWrap);
-  row.appendChild(makeGotItButton(item.name));
+  row.appendChild(makeGotItButton(item.allNames));
   return row;
 }
 
