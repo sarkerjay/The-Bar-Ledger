@@ -15,11 +15,14 @@
   <header class="app-header">
     <h1 class="brand">The Bar Ledger</h1>
     <nav class="main-nav" role="tablist">
-      <button class="nav-btn is-active" data-view="browse" role="tab" aria-selected="true">Browse</button>
-      <button class="nav-btn" data-view="shelf" role="tab" aria-selected="false">My Shelf</button>
-      <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles</button>
-      <button class="nav-btn" data-view="quiz" role="tab" aria-selected="false">What should I drink?</button>
-      <button class="nav-btn" data-view="add" role="tab" aria-selected="false">Add Cocktail</button>
+      <div class="nav-group">
+        <button class="nav-btn is-active" data-view="browse" role="tab" aria-selected="true">Browse</button>
+        <button class="nav-btn" data-view="shelf" role="tab" aria-selected="false">My Shelf</button>
+      </div>
+      <div class="nav-group">
+        <button class="nav-btn" data-view="next" role="tab" aria-selected="false">Next Bottles</button>
+        <button class="nav-btn" data-view="quiz" role="tab" aria-selected="false">What should I drink?</button>
+      </div>
     </nav>
     <div class="header-actions">
       <button id="export-btn" class="ghost-btn" type="button" title="Download a backup file of your collection">Export</button>
@@ -50,12 +53,13 @@
           <div class="search-wrap">
             <input type="search" id="search-browse" class="search-input" placeholder="Search name, ingredient, garnish, notes…" aria-label="Search cocktails" />
           </div>
+          <button type="button" class="primary-btn add-cocktail-btn" id="add-cocktail-btn-browse">+ Add Cocktail</button>
         </div>
         <div class="result-summary">
           <p class="result-count" id="count-browse" aria-live="polite"></p>
         </div>
         <div class="card-grid" id="browse-grid"></div>
-        <p class="empty-state" id="browse-empty" hidden>No cocktails in this category yet. Add one from the "Add Cocktail" tab.</p>
+        <p class="empty-state" id="browse-empty" hidden>No cocktails in this category yet. Add one with the button above.</p>
       </div>
     </section>
 
@@ -86,6 +90,7 @@
           <div class="search-wrap">
             <input type="search" id="search-shelf" class="search-input" placeholder="Search name, ingredient, garnish, notes…" aria-label="Search cocktails" />
           </div>
+          <button type="button" class="primary-btn add-cocktail-btn" id="add-cocktail-btn-shelf">+ Add Cocktail</button>
         </div>
         <div class="result-summary">
           <p class="result-count" id="count-shelf" aria-live="polite"></p>
