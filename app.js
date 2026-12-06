@@ -410,8 +410,7 @@ function clearAllPins() {
 }
 
 function wirePins() {
-  document.getElementById('clear-pins-browse').addEventListener('click', clearAllPins);
-  document.getElementById('clear-pins-shelf').addEventListener('click', clearAllPins);
+  document.getElementById('pin-ribbon-clear').addEventListener('click', clearAllPins);
 }
 
 async function insertCocktailRemote(cocktail) {
@@ -1094,12 +1093,12 @@ function renderCategoryRail(containerEl, activeKey, onSelect, hiddenKeys) {
    Rendering: cocktail card
 --------------------------------------------------------- */
 function renderCard(cocktail, unitMode, opts) {
-  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys, showPin, pinGreyedOut } = opts;
+  const { showAvailability, expanded, inModal, missingBottleLabel, missingHighlightKey, missingHighlightKeys, showPin } = opts;
   // Either a single key (one-away rows) or several (the best-pair row,
   // where a card might still need one or both of the pair's bottles).
   const highlightKeys = missingHighlightKeys || (missingHighlightKey ? [missingHighlightKey] : []);
   const card = document.createElement('article');
-  card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable') + (pinGreyedOut ? ' is-pin-greyed' : '');
+  card.className = 'cocktail-card' + (inModal ? ' cocktail-card-modal' : ' is-clickable');
   const tabLabel = primaryTabLabel(cocktail);
   card.style.setProperty('--tab-color', categoryColorFor(tabLabel));
 
@@ -1654,32 +1653,65 @@ function renderSearchEmptyState(el, query, defaultMessage, onClear) {
   el.appendChild(btn);
 }
 
-// Pinned cocktails always show, in their own row above the main grid —
-// on both Browse and My Shelf, so they stay reachable while searching,
-// switching category tabs, or filtering by Made/Unmade. Greyed out when
-// they wouldn't otherwise appear in the current filtered results below
-// (a clear "this is outside what you're currently looking at" signal),
-// and — on My Shelf only — also greyed when not currently makeable.
-function renderPinnedRow(sectionId, gridId, matchesCurrentFilters, greyIfNotMakeable) {
-  const section = document.getElementById(sectionId);
-  const grid = document.getElementById(gridId);
-  grid.innerHTML = '';
+// Pinned cocktails — a shortlist for comparing, frozen to the bottom of
+// the screen (not tied to either view's own scroll position) so they
+// stay reachable while scrolling, searching, switching category tabs,
+// or filtering by Made/Unmade. Only shown on Browse and My Shelf, since
+// that's where pinning happens; recomputed on every render of either so
+// a chip's greyed-out state always reflects whichever view is active.
+function renderPinRibbon() {
+  const ribbon = document.getElementById('pin-ribbon');
+  const view = getActiveViewName();
   const pinned = state.cocktails.filter(c => state.pinnedIds.has(c.id)).sort(compareCocktails);
-  if (pinned.length === 0) {
-    section.hidden = true;
+
+  if (pinned.length === 0 || (view !== 'browse' && view !== 'shelf')) {
+    ribbon.hidden = true;
+    document.body.classList.remove('has-pin-ribbon');
     return;
   }
-  section.hidden = false;
+  document.body.classList.add('has-pin-ribbon');
+  ribbon.hidden = false;
+
+  // Greyed when a pin wouldn't otherwise appear in the current view's
+  // filtered results — a clear "this is outside what you're looking at
+  // right now" signal — and, on My Shelf only, also when not currently
+  // makeable (Browse never greys a pin for that reason).
+  const matchesCurrentFilters = view === 'browse'
+    ? (c) => cocktailMatchesCategory(c, state.browseCategory) &&
+             cocktailMatchesSearch(c, state.browseSearch) &&
+             cocktailMatchesMadeFilter(c, state.browseMadeFilter)
+    : (c) => cocktailMatchesCategory(c, state.shelfCategory) &&
+             cocktailMatchesSearch(c, state.shelfSearch) &&
+             cocktailMatchesMadeFilter(c, state.shelfMadeFilter);
+
+  const chips = document.getElementById('pin-ribbon-chips');
+  chips.innerHTML = '';
   for (const c of pinned) {
-    const outOfFilter = !matchesCurrentFilters(c);
-    const notMakeable = greyIfNotMakeable && !isMakeable(c);
-    grid.appendChild(renderCard(c, state.unit, {
-      showAvailability: true,
-      showPin: true,
-      pinGreyedOut: outOfFilter || notMakeable,
-    }));
+    const greyed = !matchesCurrentFilters(c) || (view === 'shelf' && !isMakeable(c));
+
+    const chip = document.createElement('div');
+    chip.className = 'pin-chip' + (greyed ? ' is-greyed' : '');
+
+    const name = document.createElement('span');
+    name.className = 'pin-chip-name';
+    name.textContent = c.name;
+    chip.appendChild(name);
+
+    const unpinBtn = document.createElement('button');
+    unpinBtn.type = 'button';
+    unpinBtn.className = 'pin-chip-unpin';
+    unpinBtn.textContent = '×';
+    unpinBtn.setAttribute('aria-label', `Unpin ${c.name}`);
+    chip.appendChild(unpinBtn);
+
+    chip.addEventListener('click', (e) => {
+      if (e.target.closest('.pin-chip-unpin')) { togglePinned(c); return; }
+      openCocktailModal(c, { showAvailability: true, showPin: true });
+    });
+    chips.appendChild(chip);
   }
 }
+
 
 function renderBrowse() {
   renderCategoryRail(document.getElementById('browse-categories'), state.browseCategory, (key) => {
@@ -1694,7 +1726,7 @@ function renderBrowse() {
     cocktailMatchesCategory(c, state.browseCategory) &&
     cocktailMatchesSearch(c, state.browseSearch) &&
     cocktailMatchesMadeFilter(c, state.browseMadeFilter);
-  renderPinnedRow('pinned-section-browse', 'pinned-grid-browse', matchesCurrentFilters, false);
+  renderPinRibbon();
 
   const grid = document.getElementById('browse-grid');
   const empty = document.getElementById('browse-empty');
@@ -2094,7 +2126,7 @@ function renderShelf() {
     cocktailMatchesCategory(c, state.shelfCategory) &&
     cocktailMatchesSearch(c, state.shelfSearch) &&
     cocktailMatchesMadeFilter(c, state.shelfMadeFilter);
-  renderPinnedRow('pinned-section-shelf', 'pinned-grid-shelf', matchesCurrentFilters, true);
+  renderPinRibbon();
 
   const grid = document.getElementById('shelf-grid');
   const empty = document.getElementById('shelf-empty');
@@ -2656,6 +2688,7 @@ function switchView(viewName) {
   if (viewName === 'shelf') { renderShelfManager(); renderShelf(); }
   if (viewName === 'next') renderNextBottles();
   if (viewName === 'quiz') renderQuiz();
+  renderPinRibbon(); // hides itself on any view other than browse/shelf
 }
 
 function wireNav() {

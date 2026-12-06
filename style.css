@@ -407,25 +407,80 @@ main { padding: 0; }
 }
 .link-btn:hover { color: var(--gold); }
 
-.pinned-section {
-  margin-bottom: 20px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--ink-line);
-}
-
-.pinned-header {
+/* Pinned cocktails — a shortlist for comparing, frozen to the bottom of
+   the screen so it stays reachable while scrolling or switching filters,
+   rather than scrolling away with the rest of the page. */
+.pin-ribbon {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 150;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 14px;
+  background: var(--ink-soft);
+  border-top: 1px solid var(--gold);
+  padding: 10px 20px;
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+.pin-ribbon[hidden] { display: none; }
+
+.pin-ribbon-label {
+  flex-shrink: 0;
+  font-family: 'Cinzel', serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gold-bright);
 }
 
-.pinned-header h3 {
-  font-family: 'Cinzel', serif;
-  font-size: 1.05rem;
-  color: var(--gold-bright);
-  margin: 0;
+.pin-ribbon-chips {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
 }
+
+.pin-chip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--paper-line);
+  border-radius: 999px;
+  padding: 6px 6px 6px 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pin-chip.is-greyed { opacity: 0.5; filter: grayscale(0.7); }
+
+.pin-chip-name {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.pin-chip-unpin {
+  background: none;
+  border: none;
+  color: var(--ink);
+  opacity: 0.55;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 50%;
+}
+.pin-chip-unpin:hover { opacity: 1; color: var(--burgundy); }
+
+.pin-ribbon-clear { flex-shrink: 0; }
+
+body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 76px; }
 
 .result-summary { margin-bottom: 10px; }
 
@@ -502,11 +557,6 @@ main { padding: 0; }
 .card-pin-btn.is-active {
   filter: none;
   opacity: 1;
-}
-
-.cocktail-card.is-pin-greyed {
-  opacity: 0.55;
-  filter: grayscale(0.6);
 }
 
 .card-tab {
@@ -897,32 +947,37 @@ body.modal-open { overflow: hidden; }
   z-index: 1;
 }
 
-/* In the modal, the star shares the same corner as the close button —
-   sit it just to the left of the X instead of letting the X's higher
-   z-index bury it. Same light fill/border as the close button now, so
-   the two read as a matched pair without either looking out of place
-   against the parchment card.
+/* In the modal, the star (and pin, when shown) share the same corner as
+   the close button — sit the whole group just to the left of the X
+   instead of letting the X's higher z-index bury it. Same light
+   fill/border as the close button now, so they read as a matched set
+   without looking out of place against the parchment card.
    The top offset accounts for two things relative to the close button's
-   (whose positioning context is the dialog itself): this button's own
+   (whose positioning context is the dialog itself): this group's own
    positioning context is the card, whose 5px gold top border (vs. 3px
    on the grid) eats 5px into it, and #modal-card-slot's 10px top
    padding (added so the card-tab isn't clipped by the dialog's
    overflow) pushes the card itself 10px further down within the
    dialog. Net: 8px - 5px - 10px = -7px. */
-.modal-dialog .card-favorite-btn {
+.modal-dialog .card-top-actions {
   top: -7px;
   right: 54px;
+}
+
+.modal-dialog .card-favorite-btn,
+.modal-dialog .card-pin-btn {
   width: 34px;
   height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  font-size: 1.3rem;
   border: 1px solid var(--paper-line);
   background: var(--paper);
   z-index: 1;
 }
+
+.modal-dialog .card-favorite-btn { font-size: 1.3rem; }
 
 .modal-close-btn:hover { border-color: var(--gold); color: var(--gold); }
 
@@ -1918,6 +1973,13 @@ body.modal-open { overflow: hidden; }
   }
   .ghost-btn { padding: 9px 12px; min-height: 40px; }
   .got-it-btn { min-height: 44px; }
+
+  /* Pin ribbon: the label + Clear pins button eat too much of a phone's
+     width to leave room for more than a chip or two — give the chip row
+     its own full-width line underneath instead. */
+  .pin-ribbon { flex-wrap: wrap; row-gap: 8px; padding: 10px 14px; }
+  .pin-ribbon-chips { order: 3; flex: 1 1 100%; }
+  body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 116px; }
 
   /* Toolbar: let the made-filter toggle and the search box each drop to
      their own full-width row instead of squeezing in next to the unit

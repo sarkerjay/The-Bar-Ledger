@@ -55,13 +55,6 @@
           </div>
           <button type="button" class="primary-btn add-cocktail-btn" id="add-cocktail-btn-browse">+ Add Cocktail</button>
         </div>
-        <div class="pinned-section" id="pinned-section-browse" hidden>
-          <div class="pinned-header">
-            <h3>Pinned</h3>
-            <button type="button" class="ghost-btn" id="clear-pins-browse">Clear pins</button>
-          </div>
-          <div class="card-grid pinned-grid" id="pinned-grid-browse"></div>
-        </div>
         <div class="result-summary">
           <p class="result-count" id="count-browse" aria-live="polite"></p>
         </div>
@@ -98,13 +91,6 @@
             <input type="search" id="search-shelf" class="search-input" placeholder="Search name, ingredient, garnish, notes…" aria-label="Search cocktails" />
           </div>
           <button type="button" class="primary-btn add-cocktail-btn" id="add-cocktail-btn-shelf">+ Add Cocktail</button>
-        </div>
-        <div class="pinned-section" id="pinned-section-shelf" hidden>
-          <div class="pinned-header">
-            <h3>Pinned</h3>
-            <button type="button" class="ghost-btn" id="clear-pins-shelf">Clear pins</button>
-          </div>
-          <div class="card-grid pinned-grid" id="pinned-grid-shelf"></div>
         </div>
         <div class="result-summary">
           <p class="result-count" id="count-shelf" aria-live="polite"></p>
@@ -240,6 +226,12 @@
       <button type="button" class="modal-close-btn" id="bottle-modal-close-btn" aria-label="Close">&times;</button>
       <div id="bottle-modal-slot"></div>
     </div>
+  </div>
+
+  <div class="pin-ribbon" id="pin-ribbon" hidden>
+    <span class="pin-ribbon-label">Pinned</span>
+    <div class="pin-ribbon-chips" id="pin-ribbon-chips"></div>
+    <button type="button" class="ghost-btn pin-ribbon-clear" id="pin-ribbon-clear">Clear pins</button>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
