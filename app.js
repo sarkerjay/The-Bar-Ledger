@@ -77,7 +77,7 @@ const GLASS_TYPES = {
 // the star: outline when off, filled when on, switched purely by CSS via
 // .card-pin-btn.is-active so it never clashes with the parchment/gold
 // theme the way a colour emoji would.
-const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(45 12 12)"><circle cx="12" cy="8" r="4.2"/><polygon points="9,11.2 15,11.2 12,21"/></g></svg>';
 
 function renderGlassIcon(glassTypeId, size) {
   const def = GLASS_TYPES[glassTypeId];
@@ -1187,9 +1187,12 @@ function renderCard(cocktail, unitMode, opts) {
   if (cocktail.variantOf) {
     const original = state.cocktails.find(o => o.id === cocktail.variantOf);
     if (original) {
-      const variantLine = document.createElement('p');
-      variantLine.className = 'card-variant-of';
-      variantLine.appendChild(document.createTextNode('Variant of '));
+      const variantDetails = document.createElement('details');
+      variantDetails.className = 'card-variant-details';
+
+      const summary = document.createElement('summary');
+      summary.className = 'card-variant-of';
+      summary.appendChild(document.createTextNode('Variant of '));
       const link = document.createElement('button');
       link.type = 'button';
       link.className = 'card-variant-link';
@@ -1200,8 +1203,8 @@ function renderCard(cocktail, unitMode, opts) {
         closeBottleModal();
         openCocktailModal(original, { showAvailability });
       });
-      variantLine.appendChild(link);
-      card.appendChild(variantLine);
+      summary.appendChild(link);
+      variantDetails.appendChild(summary);
 
       const changes = formatIngredientChanges(original, cocktail);
       const changesLine = document.createElement('p');
@@ -1215,14 +1218,16 @@ function renderCard(cocktail, unitMode, opts) {
       } else {
         changesLine.textContent = 'Same ingredients, different method.';
       }
-      card.appendChild(changesLine);
+      variantDetails.appendChild(changesLine);
 
       if (cocktail.variantNote) {
         const noteEl = document.createElement('p');
         noteEl.className = 'card-variant-note';
         noteEl.textContent = cocktail.variantNote;
-        card.appendChild(noteEl);
+        variantDetails.appendChild(noteEl);
       }
+
+      card.appendChild(variantDetails);
     }
   }
 
@@ -1267,6 +1272,13 @@ function renderCard(cocktail, unitMode, opts) {
   }
   card.appendChild(list);
 
+  if (cocktail.garnish) {
+    const g = document.createElement('p');
+    g.className = 'card-garnish';
+    g.textContent = 'Garnish: ' + cocktail.garnish;
+    card.appendChild(g);
+  }
+
   if (showAvailability) {
     const missing = missingBaseIngredients(cocktail);
     const note = document.createElement('p');
@@ -1302,13 +1314,6 @@ function renderCard(cocktail, unitMode, opts) {
   details.appendChild(p);
   card.appendChild(details);
 
-  if (cocktail.garnish) {
-    const g = document.createElement('p');
-    g.className = 'card-garnish';
-    g.textContent = 'Garnish: ' + cocktail.garnish;
-    card.appendChild(g);
-  }
-
   if (cocktail.notes) {
     const n = document.createElement('p');
     n.className = 'card-notes';
@@ -1340,7 +1345,7 @@ function renderCard(cocktail, unitMode, opts) {
 
   if (!inModal) {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn')) return;
+      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn') || e.target.closest('summary')) return;
       openCocktailModal(cocktail, { showAvailability, showPin });
     });
   }
@@ -1590,7 +1595,7 @@ function openVariantCardsModal(original, variants) {
   for (const c of variants) {
     const card = renderCard(c, state.unit, { showAvailability: false });
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn')) return;
+      if (e.target.closest('.card-actions') || e.target.closest('.card-favorite-btn') || e.target.closest('.card-made-btn') || e.target.closest('.card-pin-btn') || e.target.closest('summary')) return;
       closeBottleModal();
     });
     grid.appendChild(card);
@@ -1714,6 +1719,14 @@ function renderPinRibbon() {
     header.appendChild(unpinBtn);
 
     chip.appendChild(header);
+
+    const glassLabel = getGlassLabel(c);
+    if (glassLabel) {
+      const glass = document.createElement('p');
+      glass.className = 'pin-chip-glass';
+      glass.innerHTML = `${renderGlassIcon(c.glassType, 14)}<span>${glassLabel}</span>`;
+      chip.appendChild(glass);
+    }
 
     // Ingredients/garnish only — no instructions, no buttons — hidden
     // below the mobile breakpoint, where the chip collapses back to a
