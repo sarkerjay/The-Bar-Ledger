@@ -2018,36 +2018,91 @@ function setGotItButtonVisual(btn, isAdded) {
   btn.setAttribute('aria-pressed', String(isAdded));
 }
 
-// Ticks/unticks a bottle (or, for a merged group like Champagne/Prosecco,
-// every name in it at once — see buildBottleEquivalenceGroups) on the
-// shelf in place, same optimistic-save pattern as the shelf-manager's
-// own toggle. Updates every "Got it"/"Added · Undo?" button for this
-// exact bottle or group wherever it appears, and refreshes Browse/My
-// Shelf/the shelf manager — but deliberately never Next Bottles' own
-// rows (see above). `names` is one display name or an array of them.
-async function toggleBottleGotInPlace(names) {
-  const list = Array.isArray(names) ? names : [names];
-  const keys = list.map(normalize);
-  const groupKey = bottleGroupKey(keys);
-  const newVal = !keys.some(k => state.shelf[k]);
-  for (const k of keys) state.shelf[k] = newVal;
+// Low-level: sets exactly `changedKeys` to `newVal` on the shelf, saves
+// each remotely, and syncs every "Got it"/"Added · Undo?" button for the
+// whole group (`groupKeys`) — a merged group (Champagne/Prosecco) reads
+// as "added" the moment ANY of its names is stocked, not just the one
+// that was actually just changed. Same optimistic-save/rollback pattern
+// as the shelf manager's own toggle. Refreshes Browse/My Shelf/the shelf
+// manager, but deliberately never Next Bottles' own rows (see above).
+async function setBottleShelfKeys(changedKeys, newVal, groupKeys, groupKey) {
+  for (const k of changedKeys) state.shelf[k] = newVal;
+  const isAdded = groupKeys.some(k => state.shelf[k]);
   document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(groupKey)}"]`)
-    .forEach(btn => setGotItButtonVisual(btn, newVal));
+    .forEach(btn => setGotItButtonVisual(btn, isAdded));
   renderBrowse();
   renderShelfManager();
   renderShelf();
   try {
-    await Promise.all(keys.map(k => upsertShelfRemote(k, newVal)));
+    await Promise.all(changedKeys.map(k => upsertShelfRemote(k, newVal)));
   } catch (err) {
     console.error('Failed to save shelf toggle:', err);
-    for (const k of keys) state.shelf[k] = !newVal;
+    for (const k of changedKeys) state.shelf[k] = !newVal;
+    const revertedIsAdded = groupKeys.some(k => state.shelf[k]);
     document.querySelectorAll(`.got-it-btn[data-bottle-key="${CSS.escape(groupKey)}"]`)
-      .forEach(btn => setGotItButtonVisual(btn, !newVal));
+      .forEach(btn => setGotItButtonVisual(btn, revertedIsAdded));
     renderBrowse();
     renderShelfManager();
     renderShelf();
     alert("Couldn't save that — check your connection and try again.");
   }
+}
+
+// A small picker for a merged bottle group (e.g. Champagne/Prosecco) —
+// buying one of them doesn't mean you own both, so "Got it" on a group
+// asks which one you actually got rather than ticking every name in it.
+// Reuses the bottle-detail modal's shell for the dialog chrome.
+function openGotItPicker(names, keys, groupKey) {
+  activeBottleModal = true;
+  const dialog = document.getElementById('bottle-modal-dialog');
+  dialog.classList.remove('is-card-view');
+  dialog.setAttribute('aria-label', 'Which one did you get?');
+  const slot = document.getElementById('bottle-modal-slot');
+  slot.innerHTML = '';
+
+  const heading = document.createElement('h2');
+  heading.className = 'bottle-modal-heading';
+  heading.textContent = 'Which one did you get?';
+  slot.appendChild(heading);
+
+  const choices = document.createElement('div');
+  choices.className = 'got-it-picker-choices';
+  names.forEach((name, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'primary-btn got-it-picker-choice';
+    btn.textContent = name;
+    btn.addEventListener('click', () => {
+      closeBottleModal();
+      setBottleShelfKeys([keys[i]], true, keys, groupKey);
+    });
+    choices.appendChild(btn);
+  });
+  slot.appendChild(choices);
+
+  document.getElementById('bottle-modal-overlay').hidden = false;
+  document.body.classList.add('modal-open');
+}
+
+// Ticks/unticks a bottle (or, for a merged group like Champagne/Prosecco,
+// asks which specific one — see openGotItPicker) on the shelf in place.
+// `names` is one display name or an array of them.
+async function toggleBottleGotInPlace(names) {
+  const list = Array.isArray(names) ? names : [names];
+  const keys = list.map(normalize);
+  const groupKey = bottleGroupKey(keys);
+  const onKeys = keys.filter(k => state.shelf[k]);
+
+  if (onKeys.length > 0) {
+    // Undo: untick whichever of this group's bottles are currently on.
+    await setBottleShelfKeys(onKeys, false, keys, groupKey);
+    return;
+  }
+  if (list.length === 1) {
+    await setBottleShelfKeys(keys, true, keys, groupKey);
+    return;
+  }
+  openGotItPicker(list, keys, groupKey);
 }
 
 function makeGotItButton(names) {

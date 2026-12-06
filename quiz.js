@@ -590,7 +590,7 @@ function renderQuizAvailabilityScreen(slot) {
 
   const actionsRow = quizEl('div', 'quiz-intro-actions');
 
-  const startBtn = quizEl('button', 'primary-btn quiz-start-btn', 'Start');
+  const startBtn = quizEl('button', 'primary-btn quiz-start-btn', 'Start Quiz');
   startBtn.type = 'button';
   startBtn.addEventListener('click', () => {
     q.screen = 1;
@@ -598,7 +598,7 @@ function renderQuizAvailabilityScreen(slot) {
   });
   actionsRow.appendChild(startBtn);
 
-  const randomiseBtn = quizEl('button', 'ghost-btn', 'Randomise');
+  const randomiseBtn = quizEl('button', 'ghost-btn', 'Surprise me, randomise it!');
   randomiseBtn.type = 'button';
   randomiseBtn.title = 'Skip the questions and jump straight to a random pick from this availability + fresh-items setting';
   randomiseBtn.addEventListener('click', () => {

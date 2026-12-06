@@ -752,6 +752,17 @@ body.modal-open { overflow: hidden; }
   font-size: 0.9rem;
 }
 
+.got-it-picker-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.got-it-picker-choice {
+  width: 100%;
+  text-align: center;
+}
+
 /* Cocktail name links read dark-on-light inside this overlay (parchment
    background), unlike their dim-on-dark default everywhere else on
    Next Bottles. */
