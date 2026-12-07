@@ -202,7 +202,6 @@
         </details>
 
         <datalist id="category-datalist"></datalist>
-        <datalist id="ingredient-datalist"></datalist>
         <datalist id="variant-of-datalist"></datalist>
 
         <div class="form-buttons">
@@ -227,6 +226,12 @@
       <button type="button" class="modal-close-btn" id="bottle-modal-close-btn" aria-label="Close">&times;</button>
       <div id="bottle-modal-slot"></div>
     </div>
+  </div>
+
+  <div class="pin-ribbon" id="pin-ribbon" hidden>
+    <span class="pin-ribbon-label">Pinned</span>
+    <div class="pin-ribbon-chips" id="pin-ribbon-chips"></div>
+    <button type="button" class="ghost-btn pin-ribbon-clear" id="pin-ribbon-clear">Clear pins</button>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

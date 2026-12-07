@@ -407,6 +407,136 @@ main { padding: 0; }
 }
 .link-btn:hover { color: var(--gold); }
 
+/* Pinned cocktails — a shortlist for comparing, frozen to the bottom of
+   the screen so it stays reachable while scrolling or switching filters,
+   rather than scrolling away with the rest of the page. */
+.pin-ribbon {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--ink-soft);
+  border-top: 1px solid var(--gold);
+  padding: 10px 20px;
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+.pin-ribbon[hidden] { display: none; }
+
+.pin-ribbon-label {
+  flex-shrink: 0;
+  font-family: 'Cinzel', serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gold-bright);
+}
+
+.pin-ribbon-chips {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+/* A compact recipe card — enough to compare pins at a glance (name,
+   ingredients, garnish) without the full card's instructions or action
+   buttons. Collapses to a name-only pill below the mobile breakpoint,
+   where there's no room to show more than that. */
+.pin-chip {
+  flex-shrink: 0;
+  width: 190px;
+  max-height: 160px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--paper-line);
+  border-top: 3px solid var(--gold);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.pin-chip.is-greyed { opacity: 0.5; filter: grayscale(0.7); }
+
+.pin-chip-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pin-chip-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.92rem;
+  line-height: 1.25;
+}
+
+.pin-chip-unpin {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--ink);
+  opacity: 0.55;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 50%;
+}
+.pin-chip-unpin:hover { opacity: 1; color: var(--burgundy); }
+
+.pin-chip-glass {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  font-style: italic;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin-chip-glass svg { flex-shrink: 0; }
+
+.pin-chip-ingredients {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+.pin-chip-ingredients li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-chip-garnish {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  font-style: italic;
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-ribbon-clear { flex-shrink: 0; }
+
+body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 190px; }
+
 .result-summary { margin-bottom: 10px; }
 
 .result-count {
@@ -449,22 +579,57 @@ main { padding: 0; }
 .cocktail-card.is-clickable { cursor: pointer; }
 .cocktail-card.is-clickable:hover { border-color: var(--gold); }
 
-.card-favorite-btn {
+.card-top-actions {
   position: absolute;
   top: -8px;
   right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.card-favorite-btn,
+.card-pin-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: var(--paper);
   border: none;
   color: var(--gold);
-  font-size: 1.5rem;
   line-height: 1;
   padding: 6px 8px;
   cursor: pointer;
   border-radius: 50%;
 }
 
-.card-favorite-btn:hover { color: var(--gold-bright); }
+.card-favorite-btn { font-size: 1.5rem; }
+
+.card-favorite-btn:hover, .card-pin-btn:hover { color: var(--gold-bright); }
 .card-favorite-btn.is-active { color: var(--gold); }
+
+/* Same single-colour-icon approach as the star: one piece of markup,
+   outline when off and filled when on, switched purely by CSS — never a
+   colour emoji, which would clash with the parchment/gold theme. The
+   needle is always filled (per the reference icon); only the head
+   toggles between outline and filled. */
+.pin-icon {
+  width: 18px;
+  height: 18px;
+}
+.pin-icon-head {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.pin-icon-needle {
+  fill: currentColor;
+  stroke: none;
+}
+.card-pin-btn.is-active .pin-icon-head {
+  fill: currentColor;
+  stroke: none;
+}
 
 .card-tab {
   position: absolute;
@@ -573,7 +738,7 @@ main { padding: 0; }
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: 5px 12px;
-  margin: 0 0 10px;
+  margin-left: auto;
   border-radius: 999px;
   border: 1px solid var(--paper-line);
   background: transparent;
@@ -607,13 +772,15 @@ main { padding: 0; }
 .card-garnish {
   font-size: 0.82rem;
   color: #5b4d2e;
-  margin: 8px 0 0;
+  margin: 8px 0 10px;
 }
+
+.card-variant-details { margin: 0 0 10px; }
 
 .card-variant-of {
   font-size: 0.82rem;
   color: #5b4d2e;
-  margin: 0 0 6px;
+  cursor: pointer;
 }
 .card-variant-link {
   background: none;
@@ -630,7 +797,7 @@ main { padding: 0; }
 .card-variant-changes {
   font-size: 0.8rem;
   color: #5b4d2e;
-  margin: 0 0 6px;
+  margin: 8px 0 0;
 }
 .card-variant-changes-detail { font-weight: 600; }
 
@@ -638,7 +805,7 @@ main { padding: 0; }
   font-size: 0.82rem;
   color: #5b4d2e;
   font-style: italic;
-  margin: 0 0 10px;
+  margin: 6px 0 0;
 }
 
 .card-variants-link {
@@ -664,6 +831,7 @@ main { padding: 0; }
 
 .card-actions {
   display: flex;
+  align-items: center;
   gap: 16px;
   margin-top: 12px;
   padding-top: 10px;
@@ -854,32 +1022,37 @@ body.modal-open { overflow: hidden; }
   z-index: 1;
 }
 
-/* In the modal, the star shares the same corner as the close button —
-   sit it just to the left of the X instead of letting the X's higher
-   z-index bury it. Same light fill/border as the close button now, so
-   the two read as a matched pair without either looking out of place
-   against the parchment card.
+/* In the modal, the star (and pin, when shown) share the same corner as
+   the close button — sit the whole group just to the left of the X
+   instead of letting the X's higher z-index bury it. Same light
+   fill/border as the close button now, so they read as a matched set
+   without looking out of place against the parchment card.
    The top offset accounts for two things relative to the close button's
-   (whose positioning context is the dialog itself): this button's own
+   (whose positioning context is the dialog itself): this group's own
    positioning context is the card, whose 5px gold top border (vs. 3px
    on the grid) eats 5px into it, and #modal-card-slot's 10px top
    padding (added so the card-tab isn't clipped by the dialog's
    overflow) pushes the card itself 10px further down within the
    dialog. Net: 8px - 5px - 10px = -7px. */
-.modal-dialog .card-favorite-btn {
+.modal-dialog .card-top-actions {
   top: -7px;
   right: 54px;
+}
+
+.modal-dialog .card-favorite-btn,
+.modal-dialog .card-pin-btn {
   width: 34px;
   height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  font-size: 1.3rem;
   border: 1px solid var(--paper-line);
   background: var(--paper);
   z-index: 1;
 }
+
+.modal-dialog .card-favorite-btn { font-size: 1.3rem; }
 
 .modal-close-btn:hover { border-color: var(--gold); color: var(--gold); }
 
@@ -1072,6 +1245,34 @@ body.modal-open { overflow: hidden; }
   border-radius: var(--radius);
   background: var(--paper-dim);
   color: var(--ink);
+}
+
+/* Custom replacement for native <datalist> filtering (inconsistent
+   across browsers — Safari in particular shows every option without
+   narrowing as you type). Positioned via JS (wireLiveSuggestions),
+   appended to <body> so it floats above the form regardless of where
+   its input sits. */
+.live-suggest-box {
+  position: fixed;
+  z-index: 200;
+  background: var(--paper);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.live-suggest-item {
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.live-suggest-item:hover,
+.live-suggest-item.is-active {
+  background: var(--gold);
 }
 
 .glass-field-row {
@@ -1848,6 +2049,27 @@ body.modal-open { overflow: hidden; }
   .ghost-btn { padding: 9px 12px; min-height: 40px; }
   .got-it-btn { min-height: 44px; }
 
+  /* Pin ribbon: the label + Clear pins button eat too much of a phone's
+     width to leave room for more than a chip or two — give the chip row
+     its own full-width line underneath instead. There's no room for a
+     recipe card either, so each pin collapses to a name-only pill —
+     tap it to open the full card in the usual overlay. */
+  .pin-ribbon { flex-wrap: wrap; row-gap: 8px; padding: 10px 14px; }
+  .pin-ribbon-chips { order: 3; flex: 1 1 100%; align-items: center; }
+  .pin-chip {
+    width: auto;
+    max-height: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    border-top: 1px solid var(--paper-line);
+    border-radius: 999px;
+    padding: 6px 6px 6px 14px;
+  }
+  .pin-chip-header { gap: 6px; }
+  .pin-chip-glass, .pin-chip-ingredients, .pin-chip-garnish { display: none; }
+  body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 116px; }
+
   /* Toolbar: let the made-filter toggle and the search box each drop to
      their own full-width row instead of squeezing in next to the unit
      toggle. */
@@ -1910,9 +2132,12 @@ body.modal-open { overflow: hidden; }
     width: 40px;
     height: 40px;
   }
-  .modal-dialog .card-favorite-btn {
+  .modal-dialog .card-top-actions {
     top: -3px;
     right: 60px;
+  }
+  .modal-dialog .card-favorite-btn,
+  .modal-dialog .card-pin-btn {
     width: 40px;
     height: 40px;
   }
@@ -1922,10 +2147,11 @@ body.modal-open { overflow: hidden; }
      numbers: -(18 - 12) = -6px. */
   .modal-unit-toggle { margin-right: -6px; }
 
-  .card-favorite-btn {
+  .card-favorite-btn,
+  .card-pin-btn {
     padding: 9px 11px;
-    top: -6px;
   }
+  .card-top-actions { top: -6px; }
 
   .card-made-btn { padding: 8px 14px; }
 
