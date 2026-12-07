@@ -1671,6 +1671,19 @@ function renderSearchEmptyState(el, query, defaultMessage, onClear) {
 // or filtering by Made/Unmade. Only shown on Browse and My Shelf, since
 // that's where pinning happens; recomputed on every render of either so
 // a chip's greyed-out state always reflects whichever view is active.
+// Publishes the pinned bar's current height as --pin-ribbon-height, so
+// the zoom overlays can stop just above it instead of sliding underneath
+// (its height varies with the chips' content and wraps on mobile).
+function watchPinRibbonHeight() {
+  const ribbon = document.getElementById('pin-ribbon');
+  const update = () => {
+    const h = ribbon.hidden ? 0 : ribbon.offsetHeight;
+    document.documentElement.style.setProperty('--pin-ribbon-height', h + 'px');
+  };
+  new ResizeObserver(update).observe(ribbon);
+  update();
+}
+
 function renderPinRibbon() {
   const ribbon = document.getElementById('pin-ribbon');
   const view = getActiveViewName();
@@ -3668,6 +3681,7 @@ function wireExportImport() {
 --------------------------------------------------------- */
 async function init() {
   wireNav();
+  watchPinRibbonHeight();
   wireUnitToggles();
   wireMadeFilterToggles();
   wireSearchInputs();
