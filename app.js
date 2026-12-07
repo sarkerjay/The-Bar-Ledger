@@ -2749,7 +2749,13 @@ function switchView(viewName) {
   document.getElementById('view-' + viewName).classList.add('is-active');
 
   if (viewName === 'browse') renderBrowse();
-  if (viewName === 'shelf') { renderShelfManager(); renderShelf(); }
+  if (viewName === 'shelf') {
+    // Start collapsed every time the tab is opened, so the makeable
+    // cocktails are what you see first.
+    document.getElementById('shelf-manager').open = false;
+    renderShelfManager();
+    renderShelf();
+  }
   if (viewName === 'next') renderNextBottles();
   if (viewName === 'quiz') renderQuiz();
   renderPinRibbon(); // hides itself on any view other than browse/shelf
