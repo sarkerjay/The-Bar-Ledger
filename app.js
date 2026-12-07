@@ -77,7 +77,7 @@ const GLASS_TYPES = {
 // the star: outline when off, filled when on, switched purely by CSS via
 // .card-pin-btn.is-active so it never clashes with the parchment/gold
 // theme the way a colour emoji would.
-const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(45 12 12)"><circle cx="12" cy="8" r="4.2"/><polygon points="9,11.2 15,11.2 12,21"/></g></svg>';
+const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(45 12 12)"><rect x="7.5" y="2" width="9" height="11" rx="4.5"/><polygon points="8.7,10.5 15.3,10.5 12,22"/></g></svg>';
 
 function renderGlassIcon(glassTypeId, size) {
   const def = GLASS_TYPES[glassTypeId];
@@ -1295,14 +1295,6 @@ function renderCard(cocktail, unitMode, opts) {
     card.appendChild(note);
   }
 
-  const madeBtn = document.createElement('button');
-  madeBtn.type = 'button';
-  madeBtn.className = 'card-made-btn' + (cocktail.isMade ? ' is-active' : '');
-  madeBtn.setAttribute('aria-pressed', String(!!cocktail.isMade));
-  madeBtn.innerHTML = cocktail.isMade ? '&#10003; Made' : 'Mark as made';
-  madeBtn.addEventListener('click', () => toggleMade(cocktail));
-  card.appendChild(madeBtn);
-
   const details = document.createElement('details');
   details.className = 'card-instructions';
   if (expanded) details.open = true;
@@ -1341,6 +1333,15 @@ function renderCard(cocktail, unitMode, opts) {
   });
   actions.appendChild(editBtn);
   actions.appendChild(deleteBtn);
+
+  const madeBtn = document.createElement('button');
+  madeBtn.type = 'button';
+  madeBtn.className = 'card-made-btn' + (cocktail.isMade ? ' is-active' : '');
+  madeBtn.setAttribute('aria-pressed', String(!!cocktail.isMade));
+  madeBtn.innerHTML = cocktail.isMade ? '&#10003; Made' : 'Mark as made';
+  madeBtn.addEventListener('click', () => toggleMade(cocktail));
+  actions.appendChild(madeBtn);
+
   card.appendChild(actions);
 
   if (!inModal) {

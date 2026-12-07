@@ -731,7 +731,7 @@ body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 190px; }
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: 5px 12px;
-  margin: 0 0 10px;
+  margin-left: auto;
   border-radius: 999px;
   border: 1px solid var(--paper-line);
   background: transparent;
@@ -824,6 +824,7 @@ body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 190px; }
 
 .card-actions {
   display: flex;
+  align-items: center;
   gap: 16px;
   margin-top: 12px;
   padding-top: 10px;
