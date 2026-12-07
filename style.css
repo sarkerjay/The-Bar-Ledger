@@ -878,11 +878,16 @@ body.has-pin-ribbon .view.is-active .view-content { padding-bottom: 222px; }
 
 body.modal-open { overflow: hidden; }
 
+/* The pinned bar sits above the overlay so its pins stay clickable while
+   a cocktail is open — end the overlay at the bar's top edge so the
+   dialog (whose max-height follows the overlay) is never hidden under it. */
+body.has-pin-ribbon .modal-overlay { bottom: var(--pin-ribbon-height, 0px); }
+
 .modal-dialog {
   position: relative;
   width: 100%;
   max-width: 560px;
-  max-height: calc(100vh - 64px);
+  max-height: 100%;
   overflow-y: auto;
   border-radius: var(--radius);
 }
