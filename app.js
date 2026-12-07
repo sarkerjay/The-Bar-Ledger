@@ -77,7 +77,7 @@ const GLASS_TYPES = {
 // the star: outline when off, filled when on, switched purely by CSS via
 // .card-pin-btn.is-active so it never clashes with the parchment/gold
 // theme the way a colour emoji would.
-const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(45 12 12)"><rect x="7.5" y="2" width="9" height="11" rx="4.5"/><polygon points="8.7,10.5 15.3,10.5 12,22"/></g></svg>';
+const PIN_ICON_SVG = '<svg class="pin-icon" viewBox="-4 -4 108 108" aria-hidden="true"><g transform="rotate(45 50 50)"><path class="pin-icon-head" d="M34 8H66a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-4C60 30 62 40 72 46a4 4 0 0 1 2 4v4a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4v-4a4 4 0 0 1 2-4C38 40 40 30 38 20h-4a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4Z"/><path class="pin-icon-needle" d="M47 62L50 95L53 62Z"/></g></svg>';
 
 function renderGlassIcon(glassTypeId, size) {
   const def = GLASS_TYPES[glassTypeId];
