@@ -2180,7 +2180,27 @@ function renderShelf() {
   const matches = makeable.filter(matchesCurrentFilters);
   matches.sort(compareCocktails);
 
-  if (matches.length === 0) {
+  const shelfQuery = (state.shelfSearch || '').trim();
+  if (matches.length === 0 && shelfQuery && state.cocktails.some(c => cocktailMatchesSearch(c, shelfQuery))) {
+    // Nothing makeable matches, but the full collection does — point the
+    // user at Browse with the same search instead of a dead end. Browse's
+    // category/Made filters are reset so the matches are guaranteed to show.
+    empty.innerHTML = '';
+    empty.appendChild(document.createTextNode(`Nothing on your shelf matches "${shelfQuery}", try `));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'link-btn';
+    btn.textContent = 'browsing everything?';
+    btn.addEventListener('click', () => {
+      state.browseSearch = shelfQuery;
+      state.browseCategory = 'all';
+      state.browseMadeFilter = 'all';
+      document.getElementById('search-browse').value = shelfQuery;
+      switchView('browse');
+    });
+    empty.appendChild(btn);
+    empty.hidden = false;
+  } else if (matches.length === 0) {
     renderSearchEmptyState(empty, state.shelfSearch, 'Nothing fully makeable yet. Toggle a few spirits above to see what you can pour.', () => {
       state.shelfSearch = '';
       document.getElementById('search-shelf').value = '';
